@@ -186,6 +186,8 @@ func NewApp() (*App, error) {
 	app.tasks.SetTaskTimeoutGetter(func() time.Duration {
 		return time.Duration(app.config.ImageTaskTimeoutSeconds()) * time.Second
 	})
+	app.tasks.SetBillingCostResolver(app.resolveImageBillingCost)
+	app.tasks.StartBillingReconciler(ctx)
 	app.promptSplits = service.NewStoredPromptSplitService(storageBackend, app.tasks)
 	app.promptSplits.Resume()
 	accounts.StartLimitedWatcher(ctx, time.Duration(cfg.RefreshAccountIntervalMinute())*time.Minute)
@@ -214,6 +216,9 @@ func (a *App) Close() {
 	}
 	if a.promptSplits != nil {
 		a.promptSplits.Close()
+	}
+	if a.tasks != nil {
+		a.tasks.Close()
 	}
 	if a.logger != nil {
 		_ = a.logger.Close()
@@ -3140,7 +3145,7 @@ func isInternalPayloadValue(value any) bool {
 		return false
 	}
 	switch value.(type) {
-	case func(context.Context, int) (func(), error), func([]map[string]any):
+	case func(context.Context, int) (func(), error), func([]map[string]any), func([]map[string]any) error:
 		return true
 	default:
 		return false

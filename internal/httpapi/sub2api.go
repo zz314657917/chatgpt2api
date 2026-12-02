@@ -457,13 +457,35 @@ func (a *App) callSub2APIImageBatchesWithBinding(ctx context.Context, identity s
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	batches := sub2APIImageBatchRequests(requested, batchSize)
+	evidence := make([]map[string]any, len(batches))
+	for i := range evidence {
+		evidence[i] = a.newImageBillingEvidence(payload, binding, "unsubmitted")
+	}
+	finish := func(results []sub2APIImageBatchOutput, placeholders bool) map[string]any {
+		out := sub2APIImageBatchResult(created, sub2APIIndexedImageData(results, placeholders, requested), model)
+		sub2APIAttachBillingEvidence(out, evidence)
+		return out
+	}
+	if err := sub2APIPersistBillingEvidence(payload, evidence); err != nil {
+		return finish(nil, true), err
+	}
 	results := make([]sub2APIImageBatchOutput, 0, len(batches))
-	for _, batch := range batches {
-		result := a.callSub2APIImageBatch(ctx, identity, payload, binding, call, acquire, batch.index, batch.count)
+	for i, batch := range batches {
+		batchPayload := util.CopyMap(payload)
+		extraStart := len(evidence)
+		batchPayload["billing_evidence_callback"] = func(items []map[string]any) error {
+			if len(items) == 0 || len(items) > 128 || len(evidence)-extraStart > len(items)-1 {
+				return fmt.Errorf("incomplete image billing batch receipts")
+			}
+			evidence[i] = util.CopyMap(items[0])
+			evidence = append(evidence[:extraStart], sub2APICloneBillingEvidence(items[1:])...)
+			return sub2APIPersistBillingEvidence(payload, evidence)
+		}
+		result := a.callSub2APIImageBatch(ctx, identity, batchPayload, binding, call, acquire, batch.index, batch.count)
 		results = append(results, result)
 		if result.err != nil {
 			cancel()
-			return sub2APIImageBatchResult(created, sub2APIIndexedImageData(results, true, requested), model), result.err
+			return finish(results, true), result.err
 		}
 		if result.created != 0 && (created == 0 || result.created < created) {
 			created = result.created
@@ -475,12 +497,7 @@ func (a *App) callSub2APIImageBatchesWithBinding(ctx context.Context, identity s
 			}
 		}
 	}
-	out := sub2APIImageBatchResult(created, sub2APIIndexedImageData(results, false, requested), model)
-	if amount, unit := sub2APIImageBatchBillingFields(results); amount > 0 && unit != "" {
-		out["external_billing_consumed_amount"] = amount
-		out["external_billing_amount_unit"] = unit
-	}
-	return out, nil
+	return finish(results, false), nil
 }
 
 type sub2APIImageBatchRequest struct {
@@ -525,12 +542,32 @@ func (a *App) callSub2APIImageBatch(ctx context.Context, identity service.Identi
 		return out
 	}
 	defer release()
-	result, err := call(ctx, batchPayload)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		out.err = err
 		return out
 	}
-	formatted, err := a.formatSub2APIImageResult(ctx, result, identity, batchPayload, binding)
+	// Persist an uncertain submission before the POST so a crash cannot leave
+	// a dispatched batch recorded as definitely unsubmitted.
+	evidence := a.newImageBillingEvidence(batchPayload, binding, "unknown")
+	if err := sub2APIPersistBillingEvidence(batchPayload, []map[string]any{evidence}); err != nil {
+		out.err = err
+		return out
+	}
+	result, err := call(ctx, batchPayload)
+	if err != nil {
+		updated, updateErr := sub2APIUpdateBillingEvidence(evidence, result)
+		if updateErr != nil {
+			out.err = updateErr
+			return out
+		}
+		if saveErr := sub2APIPersistBillingEvidence(batchPayload, []map[string]any{updated}); saveErr != nil {
+			out.err = saveErr
+			return out
+		}
+		out.err = err
+		return out
+	}
+	formatted, err := a.formatSub2APIImageResult(ctx, result, identity, batchPayload, binding, evidence)
 	if err != nil {
 		out.err = err
 		return out
@@ -539,7 +576,7 @@ func (a *App) callSub2APIImageBatch(ctx context.Context, identity service.Identi
 	out.data = util.AsMapSlice(formatted["data"])
 	out.billingAmount = sub2APIBillingAmount(formatted["external_billing_consumed_amount"])
 	out.billingAmountUnit = service.ImageTaskAmountUnitAPIMartCost
-	if out.billingAmount <= 0 || util.Clean(formatted["external_billing_amount_unit"]) != service.ImageTaskAmountUnitAPIMartCost {
+	if _, ok := sub2APINumber(formatted["external_billing_consumed_amount"]); !ok || util.Clean(formatted["external_billing_amount_unit"]) != service.ImageTaskAmountUnitAPIMartCost {
 		out.billingAmountUnit = ""
 	}
 	return out
@@ -609,11 +646,14 @@ func sub2APIImageBatchResult(created int64, data []map[string]any, model string)
 }
 
 func sub2APIImageBatchBillingFields(results []sub2APIImageBatchOutput) (float64, string) {
+	if len(results) == 0 {
+		return 0, ""
+	}
 	total := 0.0
 	unit := ""
 	for _, result := range results {
-		if result.err != nil || result.billingAmount <= 0 || result.billingAmountUnit == "" {
-			continue
+		if result.billingAmount < 0 || math.IsNaN(result.billingAmount) || math.IsInf(result.billingAmount, 0) || result.billingAmountUnit == "" {
+			return 0, ""
 		}
 		if unit == "" {
 			unit = result.billingAmountUnit
@@ -622,6 +662,9 @@ func sub2APIImageBatchBillingFields(results []sub2APIImageBatchOutput) (float64,
 			return 0, ""
 		}
 		total += result.billingAmount
+		if math.IsInf(total, 0) {
+			return 0, ""
+		}
 	}
 	return total, unit
 }
@@ -2241,15 +2284,16 @@ func (a *App) doSub2APIRequest(ctx context.Context, binding service.Sub2APIBindi
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 128<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		upstreamMessage := sub2APIErrorMessage(data)
-		return nil, &protocol.ImageGenerationError{
+		receipt, _ := sub2APIDecodeBillingJSON(data)
+		return sub2APIMinimalBillingReceipt(receipt), &protocol.ImageGenerationError{
 			Message:    sub2APIRequestErrorMessage(endpoint, resp.StatusCode, upstreamMessage),
 			StatusCode: resp.StatusCode,
 			Type:       "server_error",
 			Code:       "upstream_error",
 		}
 	}
-	var result map[string]any
-	if err := json.Unmarshal(data, &result); err != nil {
+	result, err := sub2APIDecodeBillingJSON(data)
+	if err != nil {
 		return nil, &protocol.ImageGenerationError{Message: sub2APIInvalidResponseMessage(endpoint), StatusCode: http.StatusBadGateway, Type: "server_error", Code: "upstream_error"}
 	}
 	return result, nil
@@ -2410,24 +2454,79 @@ func sub2APITaskStatusEndpoint(baseURL, taskID string) string {
 	return endpoint
 }
 
-func (a *App) formatSub2APIImageResult(ctx context.Context, result map[string]any, identity service.Identity, payload map[string]any, binding service.Sub2APIBinding) (map[string]any, error) {
-	if taskID := sub2APIImageTaskID(result); taskID != "" {
-		if !binding.Valid() {
-			var ok bool
-			binding, ok = a.sub2APIBindingForMode(ctx, identity, "generate")
-			if !ok {
-				binding, ok = a.sub2APIBindingForMode(ctx, identity, "edit")
-			}
-			if !ok {
-				return nil, &protocol.ImageGenerationError{Message: "图片上游返回异步任务，但当前用户没有可用网关绑定", StatusCode: http.StatusBadGateway, Type: "server_error", Code: "upstream_error"}
-			}
+func (a *App) formatSub2APIImageResult(ctx context.Context, result map[string]any, identity service.Identity, payload map[string]any, binding service.Sub2APIBinding, savedEvidence ...map[string]any) (map[string]any, error) {
+	evidence := a.newImageBillingEvidence(payload, binding, "unknown")
+	if len(savedEvidence) > 0 {
+		evidence = savedEvidence[0]
+	}
+	baseEvidence := evidence
+	evidence, evidenceErr := sub2APIUpdateBillingEvidence(evidence, result)
+	var multi []map[string]any
+	rows := func() []map[string]any {
+		if multi != nil {
+			return multi
 		}
-		if !binding.Valid() {
-			return nil, &protocol.ImageGenerationError{Message: "图片上游返回异步任务，但当前用户没有可用网关绑定", StatusCode: http.StatusBadGateway, Type: "server_error", Code: "upstream_error"}
+		return []map[string]any{evidence}
+	}
+	billingResult := func(out map[string]any) map[string]any {
+		sub2APIAttachBillingEvidence(out, rows())
+		return out
+	}
+	emptyResult := func() map[string]any {
+		return billingResult(map[string]any{"created": time.Now().Unix(), "data": []map[string]any{}})
+	}
+	if evidenceErr != nil {
+		return emptyResult(), evidenceErr
+	}
+	// The authenticated gateway has already polled the original task. Its generic
+	// /tasks route may schedule a different account, so never poll it for this receipt.
+	terminalBridgeImage := binding.SystemDefault && util.Clean(result["studio_receipt"]) == "apimart.image.v1" && sub2APIHasDirectImages(result) && !strings.EqualFold(sub2APIImageModel(payload["model"]), "gpt-image-2")
+	if terminalBridgeImage {
+		parts := []map[string]any{result}
+		if raw, ok := result["studio_tasks"]; ok {
+			parts = util.AsMapSlice(raw)
 		}
-		polled, err := a.pollSub2APIImageTask(ctx, binding, taskID)
+		if len(parts) == 0 || len(parts) > 128 {
+			return emptyResult(), fmt.Errorf("invalid studio image task count")
+		}
+		verified := make([]map[string]any, 0, len(parts))
+		seen := map[string]bool{}
+		for _, part := range parts {
+			id := sub2APIBillingID(part, "task_id")
+			status := sub2APIImageTaskStatus(part)
+			if id == "" || seen[id] || sub2APIBillingID(part, "account_id") == "" || (!sub2APITerminalTaskStatus(status) && status != "unknown") {
+				return emptyResult(), fmt.Errorf("invalid studio image task receipt")
+			}
+			seen[id] = true
+			row, err := sub2APIUpdateBillingEvidence(baseEvidence, part)
+			if err != nil {
+				return emptyResult(), err
+			}
+			row["studio_terminal_receipt"] = true
+			if token, ok := part["studio_receipt_token"].(string); ok && len(token) > 0 && len(token) <= 2048 {
+				row["studio_receipt_token"] = token
+			}
+			verified = append(verified, row)
+		}
+		multi = verified
+	}
+	if err := sub2APIPersistBillingEvidence(payload, rows()); err != nil {
+		return emptyResult(), err
+	}
+	if taskID := sub2APIImageTaskID(result); taskID != "" && !terminalBridgeImage {
+		if !binding.Valid() {
+			return emptyResult(), &protocol.ImageGenerationError{Message: "图片上游返回异步任务，但缺少原始网关绑定", StatusCode: http.StatusBadGateway, Type: "server_error", Code: "upstream_error"}
+		}
+		polled, err := a.pollSub2APIImageTask(ctx, binding, taskID, func(receipt map[string]any) error {
+			updated, err := sub2APIUpdateBillingEvidence(evidence, receipt)
+			if err != nil {
+				return err
+			}
+			evidence = updated
+			return sub2APIPersistBillingEvidence(payload, []map[string]any{evidence})
+		})
 		if err != nil {
-			return nil, err
+			return emptyResult(), err
 		}
 		if result == nil {
 			result = map[string]any{}
@@ -2438,10 +2537,6 @@ func (a *App) formatSub2APIImageResult(ctx context.Context, result map[string]an
 		}
 		result["task_id"] = taskID
 	}
-	if cost, ok := sub2APITaskCost(result); ok && cost > 0 {
-		result["external_billing_consumed_amount"] = cost
-		result["external_billing_amount_unit"] = service.ImageTaskAmountUnitAPIMartCost
-	}
 	items := util.AsMapSlice(result["data"])
 	if len(items) == 0 {
 		items = sub2APIImageTaskResultItems(result)
@@ -2450,7 +2545,7 @@ func (a *App) formatSub2APIImageResult(ctx context.Context, result map[string]an
 		items = []map[string]any{result}
 	}
 	if len(items) == 0 {
-		return map[string]any{"created": time.Now().Unix(), "data": []map[string]any{}}, nil
+		return emptyResult(), nil
 	}
 	created := int64(util.ToInt(result["created"], int(time.Now().Unix())))
 	normalized := make([]map[string]any, 0, len(items))
@@ -2478,36 +2573,7 @@ func (a *App) formatSub2APIImageResult(ctx context.Context, result map[string]an
 	outputOptions := protocol.ImageOutputOptionsFromPayload(payload)
 	outputOptions.TrustUpstreamFormat = true
 	formatted := a.engine.FormatImageResultWithOptions(normalized, util.Clean(payload["prompt"]), "url", util.Clean(payload["base_url"]), identityScope(identity), identityDisplayName(identity), created, "", outputOptions)
-	if cost, ok := sub2APITaskCost(result); ok && cost > 0 {
-		formatted["external_billing_consumed_amount"] = cost
-		formatted["external_billing_amount_unit"] = service.ImageTaskAmountUnitAPIMartCost
-	}
-	return formatted, nil
-}
-
-func sub2APITaskCost(result map[string]any) (float64, bool) {
-	containers := []map[string]any{
-		result,
-		util.StringMap(result["data"]),
-		util.StringMap(result["result"]),
-		util.StringMap(result["billing"]),
-		util.StringMap(result["usage"]),
-		util.StringMap(util.StringMap(result["data"])["billing"]),
-		util.StringMap(util.StringMap(result["data"])["usage"]),
-		util.StringMap(util.StringMap(result["result"])["billing"]),
-		util.StringMap(util.StringMap(result["result"])["usage"]),
-	}
-	for _, container := range containers {
-		if creditsCost, ok := sub2APINumber(container["credits_cost"]); ok && creditsCost > 0 {
-			return creditsCost / 10, true
-		}
-	}
-	for _, container := range containers {
-		if cost, ok := sub2APINumber(container["cost"]); ok && cost > 0 {
-			return cost, true
-		}
-	}
-	return 0, false
+	return billingResult(formatted), nil
 }
 
 func sub2APIBillingAmount(value any) float64 {
@@ -2529,47 +2595,74 @@ func sub2APINumber(value any) (float64, bool) {
 		return float64(v), true
 	case int64:
 		return float64(v), true
+	case int8:
+		return float64(v), true
+	case int16:
+		return float64(v), true
+	case int32:
+		return float64(v), true
+	case uint:
+		return float64(v), true
+	case uint8:
+		return float64(v), true
+	case uint16:
+		return float64(v), true
+	case uint32:
+		return float64(v), true
+	case uint64:
+		return float64(v), true
 	case json.Number:
 		out, err := v.Float64()
-		return out, err == nil
+		return out, err == nil && !math.IsNaN(out) && !math.IsInf(out, 0)
 	case string:
 		out, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-		return out, err == nil
+		return out, err == nil && !math.IsNaN(out) && !math.IsInf(out, 0)
 	default:
 		return 0, false
 	}
 }
 
 func sub2APIImageTaskID(result map[string]any) string {
-	taskID := util.Clean(result["task_id"])
-	if taskID != "" {
+	if taskID := sub2APIBillingID(result, "task_id"); taskID != "" {
 		return taskID
 	}
-	data := util.AsMapSlice(result["data"])
-	if len(data) == 1 {
-		return util.Clean(data[0]["task_id"])
+	// APIMart task responses use data.id + a task state. Never interpret a
+	// generic response ID or a direct image item's ID as a task lookup key.
+	containers := sub2APIImageTaskContainers(result)
+	for _, container := range containers[1:] {
+		if sub2APIDirectImageItem(container) || !sub2APIKnownTaskStatus(sub2APILocalTaskStatus(container)) {
+			continue
+		}
+		if id := sub2APIBillingID(map[string]any{"id": container["id"]}, "id"); id != "" {
+			return id
+		}
 	}
 	return ""
 }
 
-func (a *App) pollSub2APIImageTask(ctx context.Context, binding service.Sub2APIBinding, taskID string) (map[string]any, error) {
+func (a *App) pollSub2APIImageTask(ctx context.Context, binding service.Sub2APIBinding, taskID string, receipt func(map[string]any) error) (map[string]any, error) {
 	if err := waitSub2APIImageTaskPoll(ctx, sub2APIImageTaskPollInitialDelay); err != nil {
 		return nil, err
 	}
 	for {
 		result, err := a.getSub2APIJSON(ctx, binding, sub2APITaskStatusEndpoint(binding.GatewayBaseURL, taskID))
+		if result != nil {
+			if saveErr := receipt(result); saveErr != nil {
+				return result, saveErr
+			}
+		}
 		if err != nil {
-			return nil, err
+			return result, err
 		}
 		switch sub2APIImageTaskStatus(result) {
 		case "completed", "success", "succeeded":
 			if len(sub2APIImageTaskResultItems(result)) == 0 {
-				return nil, &protocol.ImageGenerationError{Message: "图片上游任务已完成但没有返回图片", StatusCode: http.StatusBadGateway, Type: "server_error", Code: "upstream_error"}
+				return result, &protocol.ImageGenerationError{Message: "图片上游任务已完成但没有返回图片", StatusCode: http.StatusBadGateway, Type: "server_error", Code: "upstream_error"}
 			}
 			return result, nil
 		case "failed", "error", "cancelled", "canceled":
 			message := firstNonEmpty(sub2APIErrorMessageFromPayload(result), "图片上游任务失败")
-			return nil, &protocol.ImageGenerationError{Message: message, StatusCode: http.StatusBadGateway, Type: "server_error", Code: "upstream_error"}
+			return result, &protocol.ImageGenerationError{Message: message, StatusCode: http.StatusBadGateway, Type: "server_error", Code: "upstream_error"}
 		}
 		if err := waitSub2APIImageTaskPoll(ctx, sub2APIImageTaskPollInterval); err != nil {
 			return nil, err
@@ -2592,12 +2685,22 @@ func waitSub2APIImageTaskPoll(ctx context.Context, delay time.Duration) error {
 }
 
 func sub2APIImageTaskStatus(result map[string]any) string {
-	status := strings.ToLower(strings.TrimSpace(firstNonEmpty(util.Clean(result["status"]), util.Clean(result["state"]))))
-	if status != "" {
-		return status
+	containers := sub2APIImageTaskContainers(result)
+	// A transport wrapper's "success" does not complete its nested running task.
+	for i := len(containers) - 1; i > 0; i-- {
+		if sub2APIDirectImageItem(containers[i]) {
+			continue
+		}
+		if status := sub2APILocalTaskStatus(containers[i]); status != "" {
+			return status
+		}
+		if util.Clean(containers[i]["task_id"]) != "" || util.Clean(containers[i]["id"]) != "" {
+			// An identified nested task with no state is still unknown, even
+			// when its transport wrapper reports a successful HTTP operation.
+			return ""
+		}
 	}
-	data := util.StringMap(result["data"])
-	return strings.ToLower(strings.TrimSpace(firstNonEmpty(util.Clean(data["status"]), util.Clean(data["state"]))))
+	return sub2APILocalTaskStatus(result)
 }
 
 func sub2APIImageTaskResultItems(result map[string]any) []map[string]any {

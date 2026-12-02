@@ -676,8 +676,12 @@ func TestImageGatewayModelsMidjourneyImageEditTaskUsesDataURIReferences(t *testi
 		t.Fatalf("midjourney edit image_urls = %#v", received["image_urls"])
 	}
 	items := util.AsMapSlice(listed["items"])
-	if len(items) != 1 || util.ToInt(items[0]["billing_consumed_amount"], 0) != 303 {
-		t.Fatalf("midjourney edit billing = %#v, want 303 in %#v", items, listed)
+	// Generic cost is not credits proof and must preserve the fixture's local unit/count billing.
+	if len(items) != 1 || util.ToInt(items[0]["billing_unit_amount"], -1) != 1 ||
+		util.ToInt(items[0]["count"], -1) != 1 ||
+		util.ToInt(items[0]["billing_consumed_amount"], -1) !=
+			util.ToInt(items[0]["billing_unit_amount"], -1)*util.ToInt(items[0]["count"], -1) {
+		t.Fatalf("midjourney edit billing = %#v, want local unit 1 * count 1 in %#v", items, listed)
 	}
 }
 
@@ -830,8 +834,12 @@ func TestImageGatewayModelsGrokImagineGenerationTaskUsesGenerationGateway(t *tes
 		t.Fatalf("grok generation should not include image_urls: %#v", received)
 	}
 	items := util.AsMapSlice(listed["items"])
-	if len(items) != 1 || util.ToInt(items[0]["billing_consumed_amount"], 0) != 202 {
-		t.Fatalf("grok generation billing = %#v, want 202 in %#v", items, listed)
+	// Generic cost is not credits proof and must preserve the fixture's local unit/count billing.
+	if len(items) != 1 || util.ToInt(items[0]["billing_unit_amount"], -1) != 1 ||
+		util.ToInt(items[0]["count"], -1) != 1 ||
+		util.ToInt(items[0]["billing_consumed_amount"], -1) !=
+			util.ToInt(items[0]["billing_unit_amount"], -1)*util.ToInt(items[0]["count"], -1) {
+		t.Fatalf("grok generation billing = %#v, want local unit 1 * count 1 in %#v", items, listed)
 	}
 }
 

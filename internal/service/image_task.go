@@ -108,6 +108,17 @@ type ImageTaskService struct {
 	ownerSubmitTimes     map[string][]time.Time
 	ownerRunningUnits    map[string]int
 	creationUnitCond     *sync.Cond
+	billingAudits        map[string]map[string]any
+	billingLoadErr       error
+	persistenceErr       error
+	billingMu            sync.Mutex
+	billingCostResolver  func(context.Context, map[string]any) (map[string]any, error)
+	billingCtx           context.Context
+	billingCancel        context.CancelFunc
+	billingWG            sync.WaitGroup
+	billingStarted       bool
+	billingScanCursor    string
+	closed               bool
 }
 
 type ImageTaskDiagnosticsItem struct {
@@ -184,6 +195,8 @@ func (s *ImageTaskService) SetVideoHandler(handler ImageTaskHandler) {
 func newImageTaskService(store storage.JSONDocumentBackend, generation ImageTaskHandler, edit ImageTaskHandler, chat ImageTaskHandler, video ImageTaskHandler, retentionGetter func() int, limitGetters ...func() int) *ImageTaskService {
 	s := &ImageTaskService{store: store, docName: "image_tasks.json", generation: generation, edit: edit, chat: chat, video: video, retentionGetter: retentionGetter, tasks: map[string]map[string]any{}, cancels: map[string]context.CancelFunc{}, ownerSubmitTimes: map[string][]time.Time{}, ownerRunningUnits: map[string]int{}}
 	s.creationUnitCond = sync.NewCond(&s.mu)
+	s.billingAudits = map[string]map[string]any{}
+	s.billingCtx, s.billingCancel = context.WithCancel(context.Background())
 	if len(limitGetters) > 0 {
 		s.userConcurrentLimit = limitGetters[0]
 	}
@@ -192,8 +205,9 @@ func newImageTaskService(store storage.JSONDocumentBackend, generation ImageTask
 	}
 	s.mu.Lock()
 	s.tasks = s.loadLocked()
+	s.loadBillingAuditsLocked()
 	changed := s.recoverUnfinishedLocked()
-	if s.cleanupLocked() || changed {
+	if s.billingLoadErr == nil && (s.cleanupLocked() || changed) {
 		_ = s.saveLocked()
 	}
 	s.mu.Unlock()
@@ -216,7 +230,9 @@ func (s *ImageTaskService) SetBillingService(billing *BillingService) {
 }
 
 func (s *ImageTaskService) SetExternalBilling(billing ExternalTaskBilling) {
+	s.mu.Lock()
 	s.externalBilling = billing
+	s.mu.Unlock()
 	if billing == nil {
 		return
 	}
@@ -232,29 +248,16 @@ func (s *ImageTaskService) SetTeamDailyLimitGetter(getter func(teamID, actorUser
 func (s *ImageTaskService) settlePendingTaskBilling() {
 	var settleKeys []string
 	s.mu.Lock()
-	changed := false
 	for key, task := range s.tasks {
-		taskChanged := false
 		if pendingTaskBillingSettlementRequired(task) {
 			settleKeys = append(settleKeys, key)
 			continue
 		}
-		if _, ok := task["billing_consumed_amount"]; !ok && !isActiveTaskStatus(util.Clean(task["status"])) && isBillableImageTaskMode(util.Clean(task["mode"]), task) {
-			unitAmount := util.ToInt(task[imageTaskBillingUnitAmountKey], 1)
-			if unitAmount < 1 {
-				unitAmount = 1
-			}
-			task["billing_consumed_amount"] = billableTaskOutputCount(task) * unitAmount
-			taskChanged = true
-		}
-		if taskChanged {
-			task["updated_at"] = util.NowLocal()
-			s.tasks[key] = task
-			changed = true
-		}
 	}
-	if changed {
-		_ = s.saveLocked()
+	for key, audit := range s.billingAudits {
+		if s.tasks[key] == nil && pendingTaskBillingSettlementRequired(audit) {
+			settleKeys = append(settleKeys, key)
+		}
 	}
 	s.mu.Unlock()
 	for _, key := range settleKeys {
@@ -749,8 +752,16 @@ func (s *ImageTaskService) submit(ctx context.Context, identity Identity, client
 	key := taskKey(owner, taskID)
 	now := util.NowLocal()
 	s.mu.Lock()
+	if err := s.billingStorageErrorLocked(); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
 	cleaned := s.cleanupLocked()
-	if existing := s.tasks[key]; existing != nil {
+	existing := s.tasks[key]
+	if existing == nil {
+		existing = s.billingAudits[key]
+	}
+	if existing != nil {
 		if cleaned {
 			_ = s.saveLocked()
 		}
@@ -819,16 +830,6 @@ func (s *ImageTaskService) submit(ctx context.Context, identity Identity, client
 		task[imageTaskExternalChargedUnitKey] = imageTaskExternalAmountUnitBalance
 		task[imageTaskExternalModelKey] = externalBillingModel
 		task[imageTaskExternalUnitAmountKey] = externalBillingUnitAmount
-		ref := imageTaskBillingReference(mode, taskID, externalBillingModel, billingChargeKey)
-		ref.Amount = externalBillingChargeAmount
-		if err := s.externalBilling.ReserveTask(ctx, identity, task, externalBillingChargeAmount, ref); err != nil {
-			if cleaned {
-				_ = s.saveLocked()
-			}
-			s.mu.Unlock()
-			cancel()
-			return nil, err
-		}
 	}
 	if billingChargedAmount > 0 {
 		task[imageTaskBillingChargedAmountKey] = billingChargedAmount
@@ -851,6 +852,9 @@ func (s *ImageTaskService) submit(ctx context.Context, identity Identity, client
 		}
 	}
 	mergePublicImageToolTaskFields(task, payload)
+	if useExternalBilling {
+		initializeImageBillingReservation(task)
+	}
 	s.tasks[key] = task
 	s.cancels[key] = cancel
 	if err := s.saveLocked(); err != nil {
@@ -858,17 +862,26 @@ func (s *ImageTaskService) submit(ctx context.Context, identity Identity, client
 		delete(s.cancels, key)
 		s.mu.Unlock()
 		cancel()
-		if useExternalBilling {
-			ref := imageTaskBillingReference(mode, taskID, externalBillingModel, imageTaskBillingChargeKeyFor(owner, taskID, "rollback"))
-			ref.RefundForKey = billingChargeKey
-			ref.Amount = externalBillingChargeAmount
-			_ = s.externalBilling.RefundTask(context.Background(), identity, publicTask(task), externalBillingChargeAmount, ref)
-		} else if billingChargedAmount > 0 && s.billing != nil {
+		if !useExternalBilling && billingChargedAmount > 0 && s.billing != nil {
 			ref := imageTaskBillingReference(mode, taskID, task["model"].(string), imageTaskBillingChargeKeyFor(owner, taskID, "rollback"))
 			ref.RefundForKey = billingChargeKey
 			_, _ = s.billing.RefundUserID(billingUser, billingChargedAmount, ref)
 		}
 		return nil, err
+	}
+	if useExternalBilling {
+		// Both documents contain the immutable intent before the first remote debit.
+		if err := s.reserveImageBillingLocked(ctx, identity, task); err != nil {
+			task["status"] = TaskStatusError
+			if util.Clean(task["billing_failure_code"]) == "" {
+				setImageBillingFailure(task, "reserve_pending", "reserve_unconfirmed")
+			}
+			delete(s.cancels, key)
+			_ = s.saveLocked()
+			s.mu.Unlock()
+			cancel()
+			return nil, err
+		}
 	}
 	result := publicTask(task)
 	s.mu.Unlock()
@@ -891,6 +904,7 @@ func (s *ImageTaskService) runTask(ctx context.Context, key, mode string, identi
 	}
 	if handler == nil {
 		s.updateActiveTask(key, map[string]any{"status": TaskStatusError, "error": mode + " task handler is unavailable", "data": []any{}})
+		s.settleTaskBilling(key)
 		return
 	}
 	if isMediaTaskMode(mode) {
@@ -941,7 +955,26 @@ func (s *ImageTaskService) runTask(ctx context.Context, key, mode string, identi
 		}
 		defer release()
 	}
+	payload["billing_evidence_callback"] = func(evidence []map[string]any) error {
+		return s.recordBillingEvidence(key, evidence, false)
+	}
+	if !s.beginBillingExecution(key) {
+		return
+	}
 	result, err := handler(runCtx, identity, payload)
+	if saveErr := s.recordBillingEvidence(key, util.AsMapSlice(result["billing_evidence"]), true); saveErr != nil {
+		s.updateActiveTask(key, map[string]any{"status": TaskStatusError, "error": "任务账务证据未能安全确认", "data": []any{}})
+		return
+	}
+	// Cancellation may have made the task terminal while the handler was
+	// publishing its last receipt. Required-credit settlement still uses it.
+	s.mu.RLock()
+	terminal := !isActiveTaskStatus(util.Clean(s.tasks[key]["status"]))
+	s.mu.RUnlock()
+	if terminal {
+		s.settleTaskBilling(key)
+		return
+	}
 	if err != nil {
 		err = NormalizeImageRequestError(err)
 		status := TaskStatusError
@@ -1216,8 +1249,7 @@ func (s *ImageTaskService) ensureTaskRunning(key string) bool {
 	task["status"] = TaskStatusRunning
 	task["error"] = ""
 	task["updated_at"] = util.NowLocal()
-	_ = s.saveLocked()
-	return true
+	return s.saveLocked() == nil
 }
 
 func (s *ImageTaskService) markImageOutputStatus(key string, index int, status string) bool {
@@ -1244,8 +1276,7 @@ func (s *ImageTaskService) markImageOutputStatus(key string, index int, status s
 	statuses[index-1] = status
 	task["output_statuses"] = statuses
 	task["updated_at"] = util.NowLocal()
-	_ = s.saveLocked()
-	return true
+	return s.saveLocked() == nil
 }
 
 func (s *ImageTaskService) userRPMLimitValue() int {
@@ -1273,8 +1304,7 @@ func (s *ImageTaskService) updateActiveTask(key string, updates map[string]any) 
 		task[k] = v
 	}
 	task["updated_at"] = util.NowLocal()
-	_ = s.saveLocked()
-	return true
+	return s.saveLocked() == nil
 }
 
 func (s *ImageTaskService) updateImageTaskPartialData(key string, data []map[string]any) bool {
@@ -1304,126 +1334,62 @@ func (s *ImageTaskService) updateImageTaskPartialData(key string, data []map[str
 }
 
 type imageTaskBillingSettlement struct {
-	owner                   string
-	taskID                  string
-	mode                    string
-	model                   string
-	provider                string
-	chargeKey               string
-	refundKey               string
-	charged                 int
-	consumed                int
-	refundAmount            int
-	externalCharged         float64
-	externalConsumed        float64
-	externalRefundAmount    float64
-	externalRefundUnit      string
-	externalSurchargeAmount float64
-	externalSurchargeUnit   string
-	externalModel           string
-	externalChargeUnit      string
-	task                    map[string]any
+	owner        string
+	taskID       string
+	mode         string
+	model        string
+	chargeKey    string
+	refundKey    string
+	consumed     int
+	refundAmount int
 }
 
 func (s *ImageTaskService) settleTaskBilling(key string) bool {
+	s.mu.RLock()
+	task := s.billingTaskLocked(key)
+	external := util.Clean(task[imageTaskBillingProviderKey]) == AuthProviderSub2API
+	blocked := s.billingStorageErrorLocked() != nil
+	s.mu.RUnlock()
+	if blocked {
+		return false
+	}
+	if external {
+		return s.settleExternalImageBilling(key)
+	}
 	settlement, ok := s.pendingTaskBillingSettlement(key)
 	if !ok {
 		return false
 	}
-	if settlement.refundAmount > 0 || settlement.externalRefundAmount > 0 {
+	if settlement.refundAmount > 0 {
 		ref := BillingReference{
 			Endpoint:     creationTaskBillingEndpoint(settlement.mode),
-			Model:        settlement.externalModel,
+			Model:        settlement.model,
 			TaskID:       settlement.taskID,
 			ChargeKey:    settlement.refundKey,
 			RefundForKey: settlement.chargeKey,
-			AmountUnit:   settlement.externalRefundUnit,
 		}
-		if settlement.provider == AuthProviderSub2API {
-			if s.externalBilling == nil {
-				return false
-			}
-			ref.Amount = settlement.externalRefundAmount
-			if err := s.externalBilling.RefundTask(context.Background(), Identity{Role: AuthRoleUser, Provider: AuthProviderSub2API, OwnerID: settlement.owner}, settlement.task, settlement.externalRefundAmount, ref); err != nil {
-				return false
-			}
-		} else {
-			if s.billing == nil {
-				return false
-			}
-			if _, err := s.billing.RefundUserID(settlement.owner, settlement.refundAmount, ref); err != nil {
-				return false
-			}
-		}
-	}
-	if settlement.provider == AuthProviderSub2API && settlement.consumed > 0 {
-		if s.externalBilling == nil {
+		if s.billing == nil {
 			return false
 		}
-		commitAmount := settlement.externalConsumed
-		if settlement.externalCharged > 0 {
-			commitAmount = settlement.externalCharged
-		}
-		ref := BillingReference{
-			Endpoint:   creationTaskBillingEndpoint(settlement.mode),
-			Model:      settlement.externalModel,
-			TaskID:     settlement.taskID,
-			ChargeKey:  settlement.chargeKey,
-			Amount:     commitAmount,
-			AmountUnit: settlement.externalChargeUnit,
-		}
-		if err := s.externalBilling.CommitTask(context.Background(), Identity{Role: AuthRoleUser, Provider: AuthProviderSub2API, OwnerID: settlement.owner}, settlement.task, commitAmount, ref); err != nil {
+		if _, err := s.billing.RefundUserID(settlement.owner, settlement.refundAmount, ref); err != nil {
 			return false
 		}
-		if settlement.externalSurchargeAmount > 0 {
-			surchargeKey := imageTaskBillingChargeKeyFor(settlement.owner, settlement.taskID, "surcharge")
-			surchargeTask := util.CopyMap(settlement.task)
-			surchargeTask["id"] = settlement.taskID + ":surcharge"
-			surchargeRef := BillingReference{
-				Endpoint:   creationTaskBillingEndpoint(settlement.mode),
-				Model:      settlement.externalModel,
-				TaskID:     settlement.taskID + ":surcharge",
-				ChargeKey:  surchargeKey,
-				Amount:     settlement.externalSurchargeAmount,
-				AmountUnit: settlement.externalSurchargeUnit,
-			}
-			if err := s.externalBilling.ReserveTask(context.Background(), Identity{Role: AuthRoleUser, Provider: AuthProviderSub2API, OwnerID: settlement.owner}, surchargeTask, settlement.externalSurchargeAmount, surchargeRef); err != nil {
-				return false
-			}
-			if err := s.externalBilling.CommitTask(context.Background(), Identity{Role: AuthRoleUser, Provider: AuthProviderSub2API, OwnerID: settlement.owner}, surchargeTask, settlement.externalSurchargeAmount, surchargeRef); err != nil {
-				return false
-			}
-		}
 	}
-	s.finishTaskBillingSettlement(key, settlement.consumed)
-	return true
+	return s.finishTaskBillingSettlement(key, settlement.consumed)
 }
 
 func (s *ImageTaskService) pendingTaskBillingSettlement(key string) (imageTaskBillingSettlement, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	task := s.tasks[key]
-	if task == nil || !isBillableImageTaskMode(util.Clean(task["mode"]), task) || util.ToInt(task["billing_consumed_amount"], -1) >= 0 {
+	if task == nil || isActiveTaskStatus(util.Clean(task["status"])) ||
+		util.Clean(task[imageTaskBillingProviderKey]) == AuthProviderSub2API ||
+		!isBillableImageTaskMode(util.Clean(task["mode"]), task) || util.ToInt(task["billing_consumed_amount"], -1) >= 0 {
 		return imageTaskBillingSettlement{}, false
 	}
 	mode := util.Clean(task["mode"])
 	charged := util.ToInt(task[imageTaskBillingChargedAmountKey], 0)
-	externalCharged := imageTaskFloat(task[imageTaskExternalChargedAmountKey])
-	externalChargeUnit := imageTaskStoredExternalChargeUnit(task)
-	provider := util.Clean(task[imageTaskBillingProviderKey])
 	model := firstNonEmpty(util.Clean(task["model"]), util.ImageModelAuto)
-	externalModel := firstNonEmpty(util.Clean(task[imageTaskExternalModelKey]), model)
-	if provider == AuthProviderSub2API && externalCharged <= 0 {
-		if charged <= 0 {
-			charged = imageTaskEstimatedChargedAmount(task)
-		}
-		// Older queued tasks may only have the local precharge amount. Treat it as
-		// the already-reserved Sub2API balance so APIMart cost overrides settle by delta.
-		if charged > 0 {
-			externalCharged = float64(charged) / 1000
-			externalChargeUnit = imageTaskExternalAmountUnitBalance
-		}
-	}
 	consumed := 0
 	if task["status"] == TaskStatusSuccess {
 		consumed = billableTaskOutputCount(task)
@@ -1437,25 +1403,6 @@ func (s *ImageTaskService) pendingTaskBillingSettlement(key string) (imageTaskBi
 			consumed = charged
 		}
 	}
-	externalConsumed := 0.0
-	externalConsumedUnit := imageTaskNormalizeAmountUnit(util.Clean(task[imageTaskExternalAmountUnitKey]))
-	if task["status"] == TaskStatusSuccess {
-		externalConsumed = imageTaskFloat(task[imageTaskExternalConsumedAmountKey])
-		if !imageTaskShouldApplyCostOverride(externalModel, externalConsumedUnit) {
-			externalConsumed = 0
-			externalConsumedUnit = ""
-		}
-		if externalConsumed <= 0 {
-			externalConsumed = float64(billableTaskOutputCount(task)) * imageTaskFloat(task[imageTaskExternalUnitAmountKey])
-		}
-		if externalConsumed <= 0 {
-			externalConsumed = float64(consumed) / 1000
-		}
-	}
-	externalChargedBalance := imageTaskExternalBalanceAmount(externalCharged, externalChargeUnit)
-	externalConsumedBalance := imageTaskExternalBalanceAmount(externalConsumed, externalConsumedUnit)
-	externalRefundBalance := maxImageTaskFloat(0, externalChargedBalance-externalConsumedBalance)
-	externalSurchargeBalance := maxImageTaskFloat(0, externalConsumedBalance-externalChargedBalance)
 	owner := util.Clean(task["owner_id"])
 	taskID := util.Clean(task["id"])
 	chargeKey := util.Clean(task[imageTaskBillingChargeKey])
@@ -1463,55 +1410,29 @@ func (s *ImageTaskService) pendingTaskBillingSettlement(key string) (imageTaskBi
 		chargeKey = imageTaskBillingChargeKeyFor(owner, taskID, "precharge")
 	}
 	return imageTaskBillingSettlement{
-		owner:                   owner,
-		taskID:                  taskID,
-		mode:                    mode,
-		model:                   model,
-		provider:                provider,
-		chargeKey:               chargeKey,
-		refundKey:               imageTaskBillingChargeKeyFor(owner, taskID, "refund"),
-		charged:                 charged,
-		consumed:                consumed,
-		refundAmount:            max(0, charged-consumed),
-		externalCharged:         externalCharged,
-		externalConsumed:        externalConsumed,
-		externalRefundAmount:    imageTaskExternalRawAmount(externalRefundBalance, externalChargeUnit),
-		externalRefundUnit:      imageTaskNormalizeAmountUnit(externalChargeUnit),
-		externalSurchargeAmount: imageTaskExternalRawAmount(externalSurchargeBalance, externalConsumedUnit),
-		externalSurchargeUnit:   imageTaskNormalizeAmountUnit(externalConsumedUnit),
-		externalModel:           externalModel,
-		externalChargeUnit:      imageTaskNormalizeAmountUnit(externalChargeUnit),
-		task:                    publicTask(task),
+		owner: owner, taskID: taskID, mode: mode, model: model,
+		chargeKey: chargeKey, refundKey: imageTaskBillingChargeKeyFor(owner, taskID, "refund"),
+		consumed: consumed, refundAmount: max(0, charged-consumed),
 	}, true
 }
 
-func (s *ImageTaskService) finishTaskBillingSettlement(key string, consumed int) {
+func (s *ImageTaskService) finishTaskBillingSettlement(key string, consumed int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	task := s.tasks[key]
 	if task == nil || util.ToInt(task["billing_consumed_amount"], -1) >= 0 {
-		return
+		return false
 	}
-	if externalConsumed := imageTaskFloat(task[imageTaskExternalConsumedAmountKey]); externalConsumed > 0 {
-		unit := imageTaskNormalizeAmountUnit(util.Clean(task[imageTaskExternalAmountUnitKey]))
-		model := firstNonEmpty(util.Clean(task[imageTaskExternalModelKey]), util.Clean(task["model"]), util.ImageModelAuto)
-		if imageTaskShouldApplyCostOverride(model, unit) {
-			if amount := imageTaskCostToBillingAmount(externalConsumed, unit); amount > 0 {
-				consumed = amount
-			}
-		}
-	}
-	delete(task, imageTaskBillingChargedAmountKey)
-	delete(task, imageTaskBillingChargeKey)
-	delete(task, imageTaskBillingUnitAmountKey)
-	delete(task, imageTaskExternalChargedAmountKey)
-	delete(task, imageTaskExternalChargedUnitKey)
-	delete(task, imageTaskExternalConsumedAmountKey)
-	delete(task, imageTaskExternalAmountUnitKey)
-	delete(task, imageTaskExternalUnitAmountKey)
 	task["billing_consumed_amount"] = max(0, consumed)
+	task["billing_state"] = "settled"
 	task["updated_at"] = util.NowLocal()
-	_ = s.saveLocked()
+	if s.saveLocked() != nil {
+		delete(task, "billing_consumed_amount")
+		task["billing_state"] = "persistence_failed"
+		s.captureImageBillingAuditLocked(key, task)
+		return false
+	}
+	return true
 }
 
 func (s *ImageTaskService) removeTaskCancel(key string) {
@@ -1521,7 +1442,19 @@ func (s *ImageTaskService) removeTaskCancel(key string) {
 }
 
 func (s *ImageTaskService) loadLocked() map[string]map[string]any {
-	raw := loadStoredJSON(s.store, s.docName)
+	if s.store == nil {
+		s.billingLoadErr = fmt.Errorf("storage document backend is required")
+		return map[string]map[string]any{}
+	}
+	raw, err := s.store.LoadJSONDocument(s.docName)
+	if err != nil {
+		s.billingLoadErr = fmt.Errorf("image task document load failed")
+		return map[string]map[string]any{}
+	}
+	if !validImageBillingDocument(raw, "tasks") {
+		s.billingLoadErr = fmt.Errorf("invalid image task document")
+		return map[string]map[string]any{}
+	}
 	if obj, ok := raw.(map[string]any); ok {
 		raw = obj["tasks"]
 	}
@@ -1609,6 +1542,7 @@ func (s *ImageTaskService) loadLocked() map[string]map[string]any {
 			normalized[imageTaskBillingProviderKey] = provider
 		}
 		copyStoredTaskContextFields(normalized, task)
+		copyImageBillingFields(normalized, task)
 		if consumed := util.ToInt(task["billing_consumed_amount"], -1); consumed >= 0 {
 			normalized["billing_consumed_amount"] = consumed
 		}
@@ -1618,6 +1552,13 @@ func (s *ImageTaskService) loadLocked() map[string]map[string]any {
 }
 
 func (s *ImageTaskService) saveLocked() error {
+	if err := s.billingStorageErrorLocked(); err != nil {
+		return err
+	}
+	if err := s.saveBillingAuditsLocked(); err != nil {
+		s.persistenceErr = fmt.Errorf("billing audit persistence failed")
+		return err
+	}
 	items := make([]map[string]any, 0, len(s.tasks))
 	for _, task := range s.tasks {
 		items = append(items, task)
@@ -1625,7 +1566,11 @@ func (s *ImageTaskService) saveLocked() error {
 	sort.Slice(items, func(i, j int) bool { return util.Clean(items[i]["updated_at"]) > util.Clean(items[j]["updated_at"]) })
 	value := map[string]any{"tasks": items}
 	if s.store != nil {
-		return s.store.SaveJSONDocument(s.docName, value)
+		err := s.store.SaveJSONDocument(s.docName, value)
+		if err != nil {
+			s.persistenceErr = fmt.Errorf("image task persistence failed")
+		}
+		return err
 	}
 	return fmt.Errorf("storage document backend is required")
 }
@@ -1633,6 +1578,9 @@ func (s *ImageTaskService) saveLocked() error {
 func (s *ImageTaskService) recoverUnfinishedLocked() bool {
 	changed := false
 	for _, task := range s.tasks {
+		if util.ToBool(task["billing_execution_started"]) {
+			task["billing_execution_finished"] = true
+		}
 		if task["status"] == TaskStatusQueued || task["status"] == TaskStatusRunning {
 			task["status"] = TaskStatusError
 			task["error"] = "服务已重启，未完成的任务已中断"
@@ -1749,6 +1697,11 @@ func pendingTaskBillingSettlementRequired(task map[string]any) bool {
 	if isActiveTaskStatus(util.Clean(task["status"])) || !isBillableImageTaskMode(util.Clean(task["mode"]), task) {
 		return false
 	}
+	if util.Clean(task[imageTaskBillingProviderKey]) == AuthProviderSub2API {
+		return util.Clean(task["billing_state"]) != "settled" &&
+			util.Clean(task["billing_state"]) != "reserve_rejected" &&
+			(util.Clean(task[imageTaskBillingChargeKey]) != "" || task["billing_reservation"] != nil)
+	}
 	return util.ToInt(task[imageTaskBillingChargedAmountKey], 0) > 0 ||
 		imageTaskFloat(task[imageTaskExternalChargedAmountKey]) > 0 ||
 		imageTaskEstimatedChargedAmount(task) > 0
@@ -1823,6 +1776,7 @@ func (s *ImageTaskService) cleanupLocked() bool {
 			continue
 		}
 		if parseTaskTime(task["updated_at"]).Before(cutoff) {
+			s.captureImageBillingAuditLocked(key, task)
 			delete(s.tasks, key)
 			removed = true
 		}

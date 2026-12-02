@@ -195,7 +195,7 @@ func TestImageTaskServiceStoresResolvedModelFromHandlerResult(t *testing.T) {
 	}
 }
 
-func TestImageTaskServiceExternalBillingKeepsEstimatedBalanceUnit(t *testing.T) {
+func TestImageTaskServiceExternalBillingMissingCreditsKeepsReservationPending(t *testing.T) {
 	handler := func(context.Context, Identity, map[string]any) (map[string]any, error) {
 		return map[string]any{"data": []map[string]any{{"url": "https://example.test/image.png"}}}, nil
 	}
@@ -208,21 +208,21 @@ func TestImageTaskServiceExternalBillingKeepsEstimatedBalanceUnit(t *testing.T) 
 	if err != nil {
 		t.Fatalf("SubmitEdit() error = %v", err)
 	}
-	waitForTaskBillingConsumed(t, svc, identity, "official-edit-cost", 219)
+	waitForTaskStatus(t, svc, identity, "official-edit-cost", TaskStatusSuccess)
 
 	if len(billing.reserveAmounts) == 0 || billing.reserveAmounts[0] != 0.219 {
 		t.Fatalf("first external reserve amount = %#v, want 0.219", billing.reserveAmounts)
 	}
-	if billing.commitAmount != 0.219 {
-		t.Fatalf("external commit amount = %.12f, want 0.219", billing.commitAmount)
+	if billing.commitAmount != 0 || billing.refundAmount != 0 {
+		t.Fatalf("unconfirmed credits must retain reserve: %#v", billing)
 	}
 	if billing.reserveUnit != "" || billing.commitUnit != "" {
 		t.Fatalf("external amount units reserve=%q commit=%q, want empty", billing.reserveUnit, billing.commitUnit)
 	}
 	got := svc.ListTasks(identity, []string{"official-edit-cost"})
 	item := got["items"].([]map[string]any)[0]
-	if util.ToInt(item["billing_consumed_amount"], -1) != 219 {
-		t.Fatalf("local consumed amount = %#v, want 219 in %#v", item["billing_consumed_amount"], item)
+	if util.ToInt(item["billing_consumed_amount"], -1) != -1 {
+		t.Fatalf("missing credits must not invent consumed amount: %#v", item)
 	}
 }
 
@@ -231,6 +231,7 @@ func TestImageTaskServiceExternalBillingUsesTaskStatusCostOverride(t *testing.T)
 		return map[string]any{
 			"external_billing_consumed_amount": 0.11055,
 			"external_billing_amount_unit":     imageTaskAmountUnitAPIMartCost,
+			"billing_evidence":                 []map[string]any{imageBillingTestEvidence("official-status", "1.1055")},
 			"data": []map[string]any{
 				{"url": "https://example.test/image.png"},
 			},
@@ -328,6 +329,7 @@ func TestImageTaskServiceExternalBillingCostOverrideSurchargesOnlyDeltaWhenStore
 		return map[string]any{
 			"external_billing_consumed_amount": 0.11055,
 			"external_billing_amount_unit":     imageTaskAmountUnitAPIMartCost,
+			"billing_evidence":                 []map[string]any{imageBillingTestEvidence("official-legacy", "1.1055")},
 			"data": []map[string]any{
 				{"url": "https://example.test/image.png"},
 			},
@@ -401,6 +403,7 @@ func TestImageTaskServiceExternalBillingCostOverrideDoesNotSurchargeWhenStoredPr
 		return map[string]any{
 			"external_billing_consumed_amount": 0.026,
 			"external_billing_amount_unit":     imageTaskAmountUnitAPIMartCost,
+			"billing_evidence":                 []map[string]any{imageBillingTestEvidence("official-lower", "0.26")},
 			"data": []map[string]any{
 				{"url": "https://example.test/image.png"},
 			},
@@ -468,6 +471,7 @@ func TestImageTaskServiceExternalBillingUsesCreditsCostOverrideForOfficial2K(t *
 		return map[string]any{
 			"external_billing_consumed_amount": 0.086816,
 			"external_billing_amount_unit":     imageTaskAmountUnitAPIMartCost,
+			"billing_evidence":                 []map[string]any{imageBillingTestEvidence("official-2k", "0.86816")},
 			"data": []map[string]any{
 				{"url": "https://example.test/image.png"},
 			},
@@ -619,13 +623,13 @@ func TestImageTaskServiceDiagnosticsDetectsLegacyPendingBillingChargeKey(t *test
 		t.Fatalf("diagnostics summary = %#v", summary)
 	}
 	result := svc.RepairDiagnostics(ImageTaskRepairOptions{})
-	if result.RetriedBillingSettlements != 1 || result.SettledBillingSettlements != 1 || billing.commitAmount != 0.051 {
+	if result.RetriedBillingSettlements != 1 || result.SettledBillingSettlements != 0 || billing.commitAmount != 0 {
 		t.Fatalf("repair result = %#v billing=%#v", result, billing)
 	}
 	got := svc.ListTasks(identity, []string{taskID})
 	item := got["items"].([]map[string]any)[0]
-	if util.ToInt(item["billing_consumed_amount"], -1) != 51 {
-		t.Fatalf("legacy pending task should be settled: %#v", item)
+	if util.ToInt(item["billing_consumed_amount"], -1) != -1 {
+		t.Fatalf("legacy task without historical precharge must remain pending: %#v", item)
 	}
 }
 
@@ -2433,7 +2437,7 @@ func TestImageTaskServiceDiagnosticsAndRepair(t *testing.T) {
 	}
 }
 
-func TestImageTaskServiceRefundsExternalReserveWhenTaskSaveFails(t *testing.T) {
+func TestImageTaskServiceDoesNotReserveWhenTaskSaveFails(t *testing.T) {
 	backend := newTestStorageBackend(t)
 	store := &failingJSONDocumentStore{base: backend.(storage.JSONDocumentBackend), failName: "image_tasks.json"}
 	svc := newImageTaskService(store, failingImageTaskHandler, failingImageTaskHandler, failingImageTaskHandler, failingImageTaskHandler, func() int { return 30 })
@@ -2445,7 +2449,7 @@ func TestImageTaskServiceRefundsExternalReserveWhenTaskSaveFails(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "forced save failure") {
 		t.Fatalf("SubmitGeneration() error = %v, want forced save failure", err)
 	}
-	if !reflect.DeepEqual(billing.calls, []string{"reserve", "refund"}) {
+	if len(billing.calls) != 0 {
 		t.Fatalf("external billing calls = %#v", billing.calls)
 	}
 	if billing.refundAmount != billing.reserveAmount {

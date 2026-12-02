@@ -3724,8 +3724,8 @@ func TestSub2APITaskStatusCreditsCostTakesPriorityForExternalBilling(t *testing.
 			want: 0.086816,
 		},
 		{
-			name:   "plain cost remains apimart usd cost",
-			result: map[string]any{"status": "completed", "cost": 0.086816},
+			name:   "credits cost confirms apimart usd cost",
+			result: map[string]any{"status": "completed", "credits_cost": 0.86816},
 			want:   0.086816,
 		},
 	}
@@ -8987,7 +8987,9 @@ func TestLuoyeIndependentSub2APIDefaultGroupAndBilling(t *testing.T) {
 		var listed map[string]any
 		_ = json.Unmarshal(res.Body.Bytes(), &listed)
 		items := util.AsMapSlice(listed["items"])
-		return len(items) == 1 && items[0]["status"] == service.TaskStatusSuccess
+		// Image success can precede the final fixed-price billing settlement.
+		return len(items) == 1 && items[0]["status"] == service.TaskStatusSuccess &&
+			util.ToInt(items[0]["billing_consumed_amount"], -1) == 51
 	})
 	if generationGroupHeader != "image-group" || generationPayload["group_id"] != "image-group" {
 		t.Fatalf("default group header=%q payload=%#v", generationGroupHeader, generationPayload)
