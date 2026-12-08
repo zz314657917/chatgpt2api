@@ -1641,22 +1641,23 @@ func (a *App) handleCreationTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/creation-tasks/video-generations" && r.Method == http.MethodPost {
-		body, _ := readJSONMap(r)
+		body, err := readJSONMap(r)
+		if err != nil {
+			util.WriteError(w, http.StatusBadRequest, "invalid json body")
+			return
+		}
 		if !a.attachCreationTaskSpace(w, identity, body) {
 			return
 		}
-		images, err := a.videoInputImages(body, identity)
+		model := util.Clean(body["model"])
+		metadata := imageTaskRequestMetadata(body)
+		options := videoGenerationOptions(body, "output_format")
+		images, err := a.prepareSub2APIVideoInputs(identity, model, videoInputImageRefs(body), &options, metadata)
 		if err != nil {
-			util.WriteError(w, http.StatusBadRequest, err.Error())
+			writeCreationTaskSubmitError(w, err)
 			return
 		}
-		task, err := a.tasks.SubmitVideoWithMetadata(r.Context(), identity, util.Clean(body["client_task_id"]), util.Clean(body["prompt"]), firstNonEmpty(util.Clean(body["model"]), util.ImageModelAuto), images, service.VideoGenerationOptions{
-			Duration:      util.ToInt(body["duration"], 5),
-			AspectRatio:   util.Clean(body["aspect_ratio"]),
-			Resolution:    util.Clean(body["resolution"]),
-			EnhancePrompt: util.ToBool(body["enhance_prompt"]),
-			GenerateAudio: util.ToBool(body["generate_audio"]),
-		}, imageTaskRequestMetadata(body), util.Clean(body["visibility"]))
+		task, err := a.tasks.SubmitVideoWithMetadata(r.Context(), identity, util.Clean(body["client_task_id"]), util.Clean(body["prompt"]), model, images, options, metadata, util.Clean(body["visibility"]))
 		if err != nil {
 			writeCreationTaskSubmitError(w, err)
 			return

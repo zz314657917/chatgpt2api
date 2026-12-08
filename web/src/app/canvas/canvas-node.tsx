@@ -139,8 +139,9 @@ import {
   canvasImagePreviewSource,
   canvasImageSource,
   canvasVideoModelProfile,
+  canvasVideoModelResolution,
+  canvasVideoModelResolutionOptions,
   canvasVideoRatioOptions,
-  canvasVideoResolutionOptions,
   canvasVideoSource,
   dedupeCanvasImageRefs,
   expandedCanvasImagesFromItem,
@@ -151,7 +152,6 @@ import {
   isCanvasVideoModelSupported,
   normalizeCanvasVideoDuration,
   normalizeCanvasVideoRatio,
-  normalizeCanvasVideoResolution,
   saveStateLabel,
   smartCanvasGroupCounts,
   smartCanvasRuns,
@@ -4927,7 +4927,8 @@ function VideoGeneratorNodeBody({
   const nodeRunning = isActiveTask(item.data?.status);
   const supportedModels = models.filter((model) => isCanvasVideoModelSupported(model.id));
   const modelValue = item.data?.model || (supportedModels[0]?.id ?? "");
-  const videoModelSupported = isCanvasVideoModelSupported(modelValue);
+  const selectedModel = supportedModels.find((model) => model.id === modelValue);
+  const videoModelSupported = Boolean(selectedModel);
   const profile = canvasVideoModelProfile(modelValue) || canvasVideoModelProfile("doubao-seedance-2.0")!;
   const defaultDuration = profile.defaultDuration ?? profile.minDuration;
   const autoDuration = profile.allowAutoDuration === true && Number(item.data?.duration) === -1;
@@ -4936,11 +4937,12 @@ function VideoGeneratorNodeBody({
   const setDuration = (next: number) => onUpdateData({ duration: clampDuration(next) });
   const durationStep = profile.minDuration === 5 && profile.maxDuration === 10 ? 5 : 1;
   const ratioOptions = canvasVideoRatioOptions.filter((option) => profile.ratios.includes(option.value));
-  const resolutionOptions = canvasVideoResolutionOptions.filter((option) => profile.resolutions.includes(option.value));
+  const resolutionOptions = selectedModel ? canvasVideoModelResolutionOptions(selectedModel) : [];
   const outputFormatOptions = profile.outputFormats || [];
   const videoOutputFormat = outputFormatOptions.find((format) => format === item.data?.video_output_format) || outputFormatOptions[0];
-  const resolutionValue = resolutionOptions.some((option) => option.value === item.data?.resolution) ? String(item.data?.resolution) : "auto";
+  const resolutionValue = selectedModel ? canvasVideoModelResolution(selectedModel, item.data?.resolution) || "auto" : undefined;
   const aspectRatioValue = ratioOptions.some((option) => option.value === item.data?.aspect_ratio) ? String(item.data?.aspect_ratio) : (profile.defaultRatio || "16:9");
+  const tooManyImages = profile.maxImages !== undefined && images.length > profile.maxImages;
 
   return (
     <div className="h-[calc(100%_-_42px)] space-y-3 overflow-auto p-3" data-node-interactive="true" onPointerDown={stopNodeInteraction}>
@@ -4975,7 +4977,7 @@ function VideoGeneratorNodeBody({
         {images.length > 0 ? (
           <CanvasImageStrip
             images={images}
-            limit={4}
+            limit={profile.maxImages ?? 4}
             onOpen={onOpenImage}
             onDelete={(image) => {
               if ((item.data?.input_images || []).some((directImage) => canvasImageKey(directImage) === canvasImageKey(image))) {
@@ -4986,8 +4988,9 @@ function VideoGeneratorNodeBody({
             lightweight={lightweightMedia}
           />
         ) : (
-          <div className={cn("rounded-xl border px-3 py-3 text-xs", canvasDashedClass)}>连接图片节点后作为首帧/参考图输入</div>
+          <div className={cn("rounded-xl border px-3 py-3 text-xs", canvasDashedClass)}>{profile.sub2Seedance ? `连接图片节点作为参考图（最多 ${profile.maxImages} 张）` : "连接图片节点后作为首帧/参考图输入"}</div>
         )}
+        {tooManyImages ? <div className="mt-1 text-xs text-destructive">当前模型最多支持 {profile.maxImages} 张参考图，请移除多余输入。</div> : null}
         {missingLlmReferenceImages.length > 0 ? (
           <div className="mt-2 rounded-xl border border-amber-400/35 bg-amber-400/10 px-3 py-2 text-xs text-amber-800 dark:border-amber-300/25 dark:bg-amber-300/10 dark:text-amber-100">
             <div className="font-semibold">上游 AI 提示词引用了 {missingLlmReferenceImages.length} 张图</div>
@@ -5015,18 +5018,19 @@ function VideoGeneratorNodeBody({
         </Select>
         <Select value={modelValue || undefined} onValueChange={(model) => {
           const selectedProfile = canvasVideoModelProfile(model);
-          if (selectedProfile) {
+          const option = supportedModels.find((item) => item.id === model);
+          if (selectedProfile && option) {
             onUpdateData({
               model,
               duration: selectedProfile.defaultDuration ?? selectedProfile.minDuration,
               aspect_ratio: normalizeCanvasVideoRatio(model, item.data?.aspect_ratio),
-              resolution: normalizeCanvasVideoResolution(model, item.data?.resolution),
+              resolution: canvasVideoModelResolution(option, item.data?.resolution),
               video_output_format: selectedProfile.outputFormats?.[0],
             });
           }
         }}>
-          <SelectTrigger className={canvasSelectClass}>
-            <SelectValue placeholder={models.length > 0 ? "视频模型" : "暂无视频模型"} />
+          <SelectTrigger className={canvasSelectClass} aria-label="视频模型">
+            <SelectValue placeholder={supportedModels.length > 0 ? "视频模型" : "暂无视频模型"} />
           </SelectTrigger>
           <SelectContent>
             {supportedModels.map((model) => (
@@ -5040,13 +5044,13 @@ function VideoGeneratorNodeBody({
 
       {!videoModelSupported ? (
         <div className="rounded-xl border border-amber-400/35 bg-amber-400/10 px-3 py-2 text-xs text-amber-800 dark:border-amber-300/25 dark:bg-amber-300/10 dark:text-amber-100">
-          {modelValue ? "该视频模型没有已验证的参数契约，请选择其他模型。" : "当前账号没有可用的已验证视频模型。"}
+          {modelValue ? "该视频模型当前不可用，请选择其他模型。" : "当前账号没有可用的已验证视频模型。"}
         </div>
       ) : null}
 
       <div className="grid grid-cols-[96px_1fr_88px] gap-2">
         <Select value={aspectRatioValue} onValueChange={(aspectRatio) => onUpdateData({ aspect_ratio: aspectRatio })}>
-          <SelectTrigger className={canvasSelectClass}>
+          <SelectTrigger className={canvasSelectClass} aria-label="视频比例">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -5056,7 +5060,7 @@ function VideoGeneratorNodeBody({
           </SelectContent>
         </Select>
         <Select value={resolutionValue} onValueChange={(resolution) => onUpdateData({ resolution: resolution === "auto" ? "" : resolution })}>
-          <SelectTrigger className={canvasSelectClass}>
+          <SelectTrigger className={canvasSelectClass} aria-label="视频分辨率">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -5111,18 +5115,19 @@ function VideoGeneratorNodeBody({
         </Button>
       ) : null}
 
-      <div className={cn("grid gap-2", outputFormatOptions.length > 0 ? "grid-cols-[1fr_1fr_76px_1fr]" : "grid-cols-[1fr_1fr_1fr]")}>
-        <Button
+      <div className={cn("grid gap-2", profile.sub2Seedance ? (outputFormatOptions.length > 0 ? "grid-cols-[1fr_76px_1fr]" : "grid-cols-2") : (outputFormatOptions.length > 0 ? "grid-cols-[1fr_1fr_76px_1fr]" : "grid-cols-3"))}>
+        {!profile.sub2Seedance ? <Button
           type="button"
           variant="outline"
           className={cn("h-9 rounded-xl text-xs font-bold", item.data?.enhance_prompt !== false ? "border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:border-sky-400/30 dark:bg-sky-400/10 dark:text-sky-100" : canvasGhostButtonClass)}
           onClick={() => onUpdateData({ enhance_prompt: item.data?.enhance_prompt === false })}
         >
           提示增强
-        </Button>
+        </Button> : null}
         <Button
           type="button"
           variant="outline"
+          aria-pressed={item.data?.generate_audio === true}
           className={cn("h-9 rounded-xl text-xs font-bold", item.data?.generate_audio ? "border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:border-sky-400/30 dark:bg-sky-400/10 dark:text-sky-100" : canvasGhostButtonClass)}
           onClick={() => onUpdateData({ generate_audio: !item.data?.generate_audio })}
         >
@@ -5161,7 +5166,7 @@ function VideoGeneratorNodeBody({
         <Button
           type="button"
           className="h-10 w-full rounded-xl bg-primary font-bold text-primary-foreground hover:bg-primary/90 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white"
-          disabled={running || !mergedPromptPreview || supportedModels.length === 0 || !videoModelSupported}
+          disabled={running || !mergedPromptPreview || !videoModelSupported || tooManyImages}
           onClick={onRunGenerator}
         >
           {running ? <LoaderCircle className="size-4 animate-spin" /> : <Clapperboard className="size-4" />}

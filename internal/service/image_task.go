@@ -71,11 +71,13 @@ type ImageOutputOptions struct {
 }
 
 type VideoGenerationOptions struct {
-	Duration      int
-	AspectRatio   string
-	Resolution    string
-	EnhancePrompt bool
-	GenerateAudio bool
+	Duration           int
+	AspectRatio        string
+	Resolution         string
+	EnhancePrompt      bool
+	GenerateAudio      bool
+	OutputFormat       string
+	ReferenceImageURLs []string
 }
 
 type ImageToolOptions struct {
@@ -352,24 +354,24 @@ func (s *ImageTaskService) SubmitVideoWithMetadata(ctx context.Context, identity
 	if err != nil {
 		return nil, err
 	}
-	duration := options.Duration
-	if duration < 5 {
-		duration = 5
-	}
-	if duration > 15 {
-		duration = 15
-	}
 	payload := map[string]any{
 		"prompt":         prompt,
 		"model":          firstNonEmpty(util.Clean(model), util.ImageModelAuto),
 		"images":         images,
-		"duration":       duration,
+		"client_task_id": strings.TrimSpace(clientTaskID),
+		"duration":       options.Duration,
 		"aspect_ratio":   strings.TrimSpace(options.AspectRatio),
 		"resolution":     strings.TrimSpace(options.Resolution),
 		"n":              1,
 		"visibility":     visibility,
 		"enhance_prompt": options.EnhancePrompt,
 		"generate_audio": options.GenerateAudio,
+	}
+	if options.OutputFormat != "" {
+		payload["output_format"] = options.OutputFormat
+	}
+	if len(options.ReferenceImageURLs) > 0 {
+		payload["video_reference_image_urls"] = options.ReferenceImageURLs
 	}
 	mergeImageTaskMetadata(payload, metadata)
 	return s.submit(ctx, identity, clientTaskID, "video", payload)

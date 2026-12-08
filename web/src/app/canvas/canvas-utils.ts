@@ -80,6 +80,7 @@ export const canvasVideoResolutionOptions = [
   { value: "480p", label: "480p" },
   { value: "720p", label: "720p" },
   { value: "1080p", label: "1080p" },
+  { value: "2k", label: "2K" },
   { value: "4k", label: "4K" },
 ] as const;
 
@@ -96,9 +97,37 @@ export type CanvasVideoModelProfile = {
   defaultRatio?: CanvasVideoRatioValue;
   allowAutoDuration?: boolean;
   outputFormats?: readonly CanvasVideoOutputFormat[];
+  sub2Seedance?: true;
+  maxImages?: number;
 };
 
+const arkSeedance: CanvasVideoModelProfile = {
+  sub2Seedance: true,
+  ratios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"],
+  resolutions: ["480p", "720p"],
+  minDuration: 4,
+  maxDuration: 15,
+  defaultDuration: 5,
+  defaultRatio: "adaptive",
+  allowAutoDuration: true,
+  maxImages: 9,
+};
+
+const arkSeedanceStandard: CanvasVideoModelProfile = { ...arkSeedance, resolutions: ["480p", "720p", "1080p", "4k"] };
+const v2Seedance: CanvasVideoModelProfile = { ...arkSeedance, resolutions: ["720p"], defaultRatio: "16:9", allowAutoDuration: false };
+const v2Seedance25: CanvasVideoModelProfile = { ...v2Seedance, resolutions: ["720p", "1080p"], maxImages: 30 };
+
 const canvasVideoModelProfiles: Record<string, CanvasVideoModelProfile> = {
+  "doubao-seedance-2-0-260128": arkSeedanceStandard,
+  "doubao-seedance-2-0-fast-260128": arkSeedance,
+  "doubao-seedance-2-0-mini-260615": arkSeedance,
+  "doubao-seedance-2-5-260628": { ...arkSeedanceStandard, maxDuration: 30, maxImages: 30, outputFormats: ["mp4", "mov"] },
+  "sd_2.0_special": { ...v2Seedance, resolutions: ["720p", "1080p", "2k", "4k"] },
+  "sd_2.0_fast_special": v2Seedance,
+  "sd_2.0_mini_special": v2Seedance,
+  "sd_2.5_flash_special": { ...v2Seedance, maxImages: 10 },
+  "sd_2.5_special_v1": v2Seedance25,
+  "sd_2.5_ORelay_special": v2Seedance25,
   "kling-v3-omni": {
     ratios: ["16:9", "9:16", "1:1"],
     resolutions: ["auto", "720p", "1080p", "4k"],
@@ -148,7 +177,12 @@ const canvasVideoModelProfiles: Record<string, CanvasVideoModelProfile> = {
 };
 
 export function canvasVideoModelProfile(model?: string) {
-  return canvasVideoModelProfiles[String(model || "").trim().toLowerCase()];
+  const id = String(model || "").trim();
+  if (Object.hasOwn(canvasVideoModelProfiles, id)) return canvasVideoModelProfiles[id];
+  const lower = id.toLowerCase();
+  return Object.hasOwn(canvasVideoModelProfiles, lower) && !canvasVideoModelProfiles[lower].sub2Seedance
+    ? canvasVideoModelProfiles[lower]
+    : undefined;
 }
 
 export function isCanvasVideoModelSupported(model?: string) {
@@ -186,6 +220,20 @@ export function normalizeCanvasVideoResolution(model: string | undefined, value:
     return resolution === "auto" ? "" : resolution;
   }
   return resolution !== "auto" && profile.resolutions.includes(resolution) ? resolution : "";
+}
+
+export function canvasVideoModelResolutionOptions(model?: CanvasModelOption) {
+  const profile = canvasVideoModelProfile(model?.id);
+  return canvasVideoResolutionOptions.filter((option) => profile?.resolutions.includes(option.value) &&
+    (!profile.sub2Seedance || model?.video_resolutions?.includes(option.value)));
+}
+
+export function canvasVideoModelResolution(model: CanvasModelOption, value: unknown) {
+  const normalized = normalizeCanvasVideoResolution(model.id, value);
+  if (!canvasVideoModelProfile(model.id)?.sub2Seedance) return normalized;
+  const options = canvasVideoModelResolutionOptions(model);
+  return options.find((item) => item.value === normalized)?.value ??
+    options.find((item) => item.value === "720p")?.value ?? options[0]?.value ?? "";
 }
 
 export function normalizeCanvasVideoOutputFormat(model: string | undefined, value: unknown) {

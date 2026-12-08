@@ -1661,6 +1661,7 @@ export type CanvasModelOption = {
   kind: "text" | "image" | "video" | "both";
   capabilities?: Array<"chat" | "image" | "video">;
   group_modes?: Array<"chat" | "image" | "video">;
+  video_resolutions?: string[];
   enabled?: boolean;
 };
 

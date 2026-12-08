@@ -2250,6 +2250,10 @@ func (a *App) getSub2APIJSON(ctx context.Context, binding service.Sub2APIBinding
 }
 
 func (a *App) doSub2APIRequest(ctx context.Context, binding service.Sub2APIBinding, method, endpoint, contentType string, body io.Reader) (map[string]any, error) {
+	return a.doSub2APIRequestWithOptions(ctx, binding, method, endpoint, contentType, body, nil)
+}
+
+func (a *App) doSub2APIRequestWithOptions(ctx context.Context, binding service.Sub2APIBinding, method, endpoint, contentType string, body io.Reader, taskHeaders http.Header) (map[string]any, error) {
 	target := sub2APIEndpointURL(binding.GatewayBaseURL, endpoint)
 	if target == "" {
 		return nil, protocol.HTTPError{Status: http.StatusBadGateway, Message: "upstream gateway_base_url is missing"}
@@ -2276,6 +2280,14 @@ func (a *App) doSub2APIRequest(ctx context.Context, binding service.Sub2APIBindi
 		req.Header.Set("Authorization", "Bearer "+binding.APIKey)
 	}
 	client := a.sub2APIHTTPClient()
+	if taskHeaders != nil {
+		for name, values := range taskHeaders {
+			req.Header[name] = values
+		}
+		// A native video POST has side effects even when its response is lost.
+		req.GetBody = nil
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err

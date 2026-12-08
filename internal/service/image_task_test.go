@@ -1089,13 +1089,13 @@ func TestImageTaskServicePassesVideoOptionsToHandler(t *testing.T) {
 	svc.SetVideoHandler(videoHandler)
 	identity := Identity{ID: "alice", Name: "Alice", Role: "user"}
 
-	if _, err := svc.SubmitVideo(context.Background(), identity, "video-task", "make video", "doubao-seedance-2.0", nil, VideoGenerationOptions{Duration: 60, AspectRatio: "adaptive", Resolution: "720p", EnhancePrompt: true, GenerateAudio: true}); err != nil {
+	if _, err := svc.SubmitVideo(context.Background(), identity, "video-task", "make video", "doubao-seedance-2-5-260628", nil, VideoGenerationOptions{Duration: -1, AspectRatio: "adaptive", Resolution: "720p", EnhancePrompt: true, GenerateAudio: true, OutputFormat: "mov"}); err != nil {
 		t.Fatalf("SubmitVideo() error = %v", err)
 	}
 
 	select {
 	case payload := <-handlerCalls:
-		for key, want := range map[string]any{"duration": 15, "aspect_ratio": "adaptive", "resolution": "720p", "enhance_prompt": true, "generate_audio": true} {
+		for key, want := range map[string]any{"client_task_id": "video-task", "duration": -1, "aspect_ratio": "adaptive", "resolution": "720p", "enhance_prompt": true, "generate_audio": true, "output_format": "mov"} {
 			if got := payload[key]; got != want {
 				t.Fatalf("payload[%s] = %#v, want %#v in %#v", key, got, want, payload)
 			}

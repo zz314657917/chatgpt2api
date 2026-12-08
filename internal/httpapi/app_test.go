@@ -5003,11 +5003,17 @@ func TestCanvasModelsUseSub2APIGatewayForBoundUser(t *testing.T) {
 	defer app.Close()
 
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/model-catalog" {
-			t.Fatalf("gateway request = %s %s", r.Method, r.URL.Path)
-		}
 		if got := r.Header.Get("Authorization"); got != "Bearer sub2-key" {
 			t.Fatalf("gateway Authorization = %q", got)
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/sub2api/video/prices" {
+			util.WriteJSON(w, http.StatusOK, map[string]any{"items": []map[string]any{
+				{"provider": "3zapi_v2", "model": "sd_2.5_ORelay_special", "resolution": "1080p", "quote_status": "quoted"},
+			}})
+			return
+		}
+		if r.Method != http.MethodGet || r.URL.Path != "/model-catalog" {
+			t.Fatalf("gateway request = %s %s", r.Method, r.URL.Path)
 		}
 		util.WriteJSON(w, http.StatusOK, map[string]any{
 			"object": "model_catalog",
@@ -5047,13 +5053,16 @@ func TestCanvasModelsUseSub2APIGatewayForBoundUser(t *testing.T) {
 		t.Fatalf("canvas models json: %v", err)
 	}
 	items := util.AsMapSlice(payload["items"])
-	if len(items) != 12 {
+	if len(items) != 13 {
 		t.Fatalf("canvas models items = %#v", items)
 	}
 	ids := map[string]string{}
 	capabilities := map[string][]string{}
 	enabled := map[string]bool{}
 	for _, item := range items {
+		if item["id"] == "sd_2.5_ORelay_special" && (item["kind"] != "video" || item["enabled"] != true || !reflect.DeepEqual(util.AsStringSlice(item["video_resolutions"]), []string{"1080p"})) {
+			t.Fatalf("catalog video quote = %#v", item)
+		}
 		ids[util.Clean(item["id"])] = util.Clean(item["kind"])
 		capabilities[util.Clean(item["id"])] = util.AsStringSlice(item["capabilities"])
 		enabled[util.Clean(item["id"])] = util.ToBool(item["enabled"])
@@ -5118,6 +5127,8 @@ func TestCanvasModelsFallbackToSub2APIModelsForBoundUser(t *testing.T) {
 		switch r.URL.Path {
 		case "/model-catalog":
 			util.WriteError(w, http.StatusNotFound, "model catalog not found")
+		case "/v1/sub2api/video/prices":
+			util.WriteError(w, http.StatusNotFound, "video prices not found")
 		case "/models":
 			util.WriteJSON(w, http.StatusOK, map[string]any{
 				"object": "list",
@@ -5154,7 +5165,7 @@ func TestCanvasModelsFallbackToSub2APIModelsForBoundUser(t *testing.T) {
 	if res.Code != http.StatusOK {
 		t.Fatalf("canvas models status = %d body = %s", res.Code, res.Body.String())
 	}
-	if fmt.Sprint(requests) != "[/model-catalog /models]" {
+	if fmt.Sprint(requests) != "[/model-catalog /models /v1/sub2api/video/prices]" {
 		t.Fatalf("gateway requests = %#v", requests)
 	}
 	var payload map[string]any

@@ -18,12 +18,13 @@ import (
 const canvasTaskPollInterval = 600 * time.Millisecond
 
 type canvasModelOption struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Kind         string   `json:"kind"`
-	Capabilities []string `json:"capabilities"`
-	GroupModes   []string `json:"group_modes,omitempty"`
-	Enabled      bool     `json:"enabled"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Kind             string   `json:"kind"`
+	Capabilities     []string `json:"capabilities"`
+	GroupModes       []string `json:"group_modes,omitempty"`
+	VideoResolutions []string `json:"video_resolutions,omitempty"`
+	Enabled          bool     `json:"enabled"`
 }
 
 func (a *App) handleCanvasModels(w http.ResponseWriter, r *http.Request) {
@@ -323,12 +324,14 @@ func (a *App) executeCanvasVideoGenerationNode(ctx context.Context, identity ser
 		return service.CanvasNodeOutput{}, fmt.Errorf("视频生成节点缺少 prompt")
 	}
 	imageRefs, _ := splitCanvasMaskRefs(canvasImageRefs(exec.Node, exec.Inputs))
-	images, err := a.canvasUploadedImagesFromRefs(identity, imageRefs)
+	taskID := canvasTaskID(exec.RunID, exec.Node.ID)
+	metadata, err := a.canvasTaskMetadata(identity, exec.Node)
 	if err != nil {
 		return service.CanvasNodeOutput{}, err
 	}
-	taskID := canvasTaskID(exec.RunID, exec.Node.ID)
-	metadata, err := a.canvasTaskMetadata(identity, exec.Node)
+	model := canvasNodeModel(exec.Node, util.ImageModelAuto)
+	options := videoGenerationOptions(exec.Node.Data, "video_output_format")
+	images, err := a.prepareSub2APIVideoInputs(identity, model, imageRefs, &options, metadata)
 	if err != nil {
 		return service.CanvasNodeOutput{}, err
 	}
@@ -337,15 +340,9 @@ func (a *App) executeCanvasVideoGenerationNode(ctx context.Context, identity ser
 		identity,
 		taskID,
 		prompt,
-		canvasNodeModel(exec.Node, util.ImageModelAuto),
+		model,
 		images,
-		service.VideoGenerationOptions{
-			Duration:      util.ToInt(exec.Node.Data["duration"], 5),
-			AspectRatio:   util.Clean(exec.Node.Data["aspect_ratio"]),
-			Resolution:    util.Clean(exec.Node.Data["resolution"]),
-			EnhancePrompt: util.ToBool(exec.Node.Data["enhance_prompt"]),
-			GenerateAudio: util.ToBool(exec.Node.Data["generate_audio"]),
-		},
+		options,
 		metadata,
 		canvasNodeVisibility(exec.Node),
 	)
@@ -538,8 +535,10 @@ func (a *App) canvasModelCatalog(ctx context.Context, identity service.Identity)
 		}
 	}
 	if binding, ok := a.sub2APIBindingForIdentity(identity); ok {
-		if items, ok := a.sub2APIModelOptionsForBinding(ctx, binding, "generate"); ok {
-			return items
+		items, catalogOK := a.sub2APIModelOptionsForBinding(ctx, binding, "generate")
+		seedance := a.sub2APISeedanceModelOptions(ctx, binding)
+		if catalogOK || len(seedance) > 0 {
+			return mergeCanvasModelOptions(items, seedance)
 		}
 	}
 	result, err := a.engine.ListModels(ctx)
@@ -666,6 +665,9 @@ func canvasModelOptionsFromCatalog(result map[string]any) []canvasModelOption {
 		if id == "" || shouldHideCanvasModel(id) {
 			continue
 		}
+		if _, nativeSeedance := sub2APISeedanceSpec(id); nativeSeedance {
+			continue
+		}
 		capabilities := canvasModelCapabilitiesFromCatalogItem(item, id)
 		seen[id] = canvasModelOption{
 			ID:           id,
@@ -709,6 +711,9 @@ func canvasModelOptionsFromModelList(result map[string]any, includeLocal bool, a
 	seen := map[string]canvasModelOption{}
 	for _, item := range util.AsMapSlice(result["data"]) {
 		if id := util.Clean(item["id"]); id != "" && !shouldHideCanvasModel(id) {
+			if _, nativeSeedance := sub2APISeedanceSpec(id); nativeSeedance {
+				continue
+			}
 			seen[id] = newCanvasModelOption(id, firstNonEmpty(util.Clean(item["display_name"]), util.Clean(item["name"]), id), allowVideo)
 		}
 	}
@@ -1194,6 +1199,9 @@ func canvasModelLooksTextOnly(id string) bool {
 }
 
 func canvasModelLooksLikeVideo(id string) bool {
+	if _, ok := sub2APISeedanceSpec(id); ok {
+		return true
+	}
 	lower := strings.ToLower(strings.TrimSpace(id))
 	for _, hint := range []string{"video", "text-to-video", "image-to-video", "t2v", "i2v", "sora", "veo", "kling", "hailuo", "runway", "luma", "seedance", "wan2", "wanx"} {
 		if strings.Contains(lower, hint) {

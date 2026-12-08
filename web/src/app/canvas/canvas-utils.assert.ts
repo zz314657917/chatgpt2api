@@ -1,7 +1,23 @@
 import assert from "node:assert/strict";
 
-import { createVideoItem, creationTasksToVideoAssets, normalizeModelCatalog } from "@/app/canvas/canvas-utils";
+import { canvasVideoModelProfile, canvasVideoModelResolution, canvasVideoModelResolutionOptions, createVideoItem, creationTasksToVideoAssets, normalizeCanvasVideoDuration, normalizeCanvasVideoOutputFormat, normalizeModelCatalog } from "@/app/canvas/canvas-utils";
 import type { CanvasModelOption, CreationTask } from "@/lib/api";
+
+const seedance25 = "doubao-seedance-2-5-260628";
+const seedanceSpecial = "sd_2.5_ORelay_special";
+const seedanceOffer: CanvasModelOption = { id: seedance25, name: seedance25, kind: "video", video_resolutions: ["4k", "1080p", "2k"] };
+assert.equal(normalizeCanvasVideoDuration(seedance25, -1), -1);
+assert.equal(normalizeCanvasVideoDuration(seedance25, 31), 30);
+assert.equal(normalizeCanvasVideoOutputFormat(seedance25, "mov"), "mov");
+assert.equal(normalizeCanvasVideoDuration(seedanceSpecial, 30), 15);
+assert.equal(normalizeCanvasVideoDuration(seedanceSpecial, -1), 4);
+assert.equal(normalizeCanvasVideoOutputFormat(seedanceSpecial, "mov"), undefined);
+assert.equal(canvasVideoModelProfile("sd_2.5_orelay_special"), undefined);
+assert.equal(canvasVideoModelProfile("doubao-seedance-2-5-4k-input"), undefined);
+assert.equal(canvasVideoModelProfile("constructor"), undefined);
+assert.deepEqual(canvasVideoModelResolutionOptions(seedanceOffer).map(({ value }) => value), ["1080p", "4k"]);
+assert.equal(canvasVideoModelResolution(seedanceOffer, "720p"), "1080p");
+assert.equal(canvasVideoModelResolution(seedanceOffer, "4K"), "4k");
 
 const catalog = normalizeModelCatalog([
   { id: "gpt-5.5", name: "gpt-5.5", kind: "both", capabilities: ["chat", "image"], enabled: true },

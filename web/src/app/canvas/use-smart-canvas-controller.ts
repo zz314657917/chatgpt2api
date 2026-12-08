@@ -121,6 +121,8 @@ import {
   creationTaskToOutput,
   creationTasksToVideoAssets,
   canConnectSmartCanvasNodes,
+  canvasVideoModelProfile,
+  canvasVideoModelResolution,
   dedupeCanvasImageRefs,
   expandedCanvasImagesFromItem,
   expandedCanvasPromptFromItem,
@@ -132,6 +134,9 @@ import {
   mentionCandidateImages,
   normalizeCanvasImageSize,
   normalizeCanvasImageResolution,
+  normalizeCanvasVideoDuration,
+  normalizeCanvasVideoOutputFormat,
+  normalizeCanvasVideoRatio,
   normalizeModelCatalog,
   normalizeSmartCanvas,
   outgoingItems,
@@ -4838,22 +4843,27 @@ export function useSmartCanvasController() {
       let task: CreationTask;
       if (generator.type === "video_generation") {
         const videoModel = generator.data?.model || models.video.find((model) => isCanvasVideoModelSupported(model.id))?.id || "";
-        if (!isCanvasVideoModelSupported(videoModel)) {
-          throw new Error("当前视频模型没有已验证的参数契约，请选择受支持的视频模型");
+        const model = models.video.find((option) => option.id === videoModel);
+        const profile = canvasVideoModelProfile(videoModel);
+        if (!model || !profile) {
+          throw new Error("当前视频模型不可用，请选择受支持的视频模型");
+        }
+        if (profile.maxImages !== undefined && editInputRefs.length > profile.maxImages) {
+          throw new Error(`当前视频模型最多支持 ${profile.maxImages} 张参考图`);
         }
         task = await createVideoGenerationTask(
           uniqueTaskId("smart-canvas-video"),
           submittedPrompt,
           videoModel,
           editInputRefs,
-          Number(generator.data?.duration || 5),
-          generator.data?.aspect_ratio || "16:9",
-          generator.data?.resolution || "",
+          normalizeCanvasVideoDuration(videoModel, generator.data?.duration) ?? profile.defaultDuration ?? profile.minDuration,
+          normalizeCanvasVideoRatio(videoModel, generator.data?.aspect_ratio),
+          canvasVideoModelResolution(model, generator.data?.resolution),
           generator.data?.visibility || "private",
           {
             enhancePrompt: generator.data?.enhance_prompt !== false,
             generateAudio: generator.data?.generate_audio === true,
-            outputFormat: generator.data?.video_output_format,
+            outputFormat: normalizeCanvasVideoOutputFormat(videoModel, generator.data?.video_output_format) ?? profile.outputFormats?.[0],
           },
         );
       } else if (editInputRefs.length > 0) {

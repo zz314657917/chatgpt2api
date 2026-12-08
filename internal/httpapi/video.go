@@ -40,6 +40,7 @@ type sub2APIVideoModelSpec struct {
 	allowAutoDuration             bool
 	promptEnhanceField            string
 	maxImages                     int
+	seedanceTaskPath              string
 }
 
 func (a *App) runLoggedSub2APIVideoTask(ctx context.Context, identity service.Identity, payload map[string]any, binding service.Sub2APIBinding) (map[string]any, error) {
@@ -74,6 +75,10 @@ func (a *App) callSub2APIVideoGeneration(ctx context.Context, payload map[string
 	if err != nil {
 		return nil, err
 	}
+	spec, _ := sub2APIVideoSpec(util.Clean(payload["model"]))
+	if spec.seedanceTaskPath != "" {
+		return a.callSub2APISeedanceTask(ctx, payload, binding, spec.seedanceTaskPath, body)
+	}
 	result, err := a.postSub2APIJSON(ctx, binding, "videos/generations", body)
 	if err != nil {
 		return result, err
@@ -86,6 +91,9 @@ func sub2APIVideoPayload(payload map[string]any) (map[string]any, error) {
 	spec, ok := sub2APIVideoSpec(model)
 	if !ok {
 		return nil, fmt.Errorf("video model %q has no supported Sub2API parameter profile", model)
+	}
+	if spec.seedanceTaskPath != "" {
+		return sub2APISeedancePayload(model, payload, spec)
 	}
 	imageURLs := sub2APIVideoImageURLs(payload, spec)
 	mode := normalizedVideoMode(payload["resolution"], spec)
@@ -142,7 +150,7 @@ func sub2APIVideoSpec(model string) (sub2APIVideoModelSpec, bool) {
 	case "seedance-2.5":
 		return sub2APIVideoModelSpec{ratioField: "size", durationMin: 4, durationMax: 30, allowAutoDuration: true, allowedRatios: []string{"16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"}, defaultRatio: "adaptive", allowedResolutions: []string{"480p", "720p"}, allowedOutputFormats: []string{"mp4", "mov"}, audioField: "generate_audio", audioAlways: true, maxImages: 30}, true
 	default:
-		return sub2APIVideoModelSpec{}, false
+		return sub2APISeedanceSpec(model)
 	}
 }
 
@@ -316,7 +324,7 @@ func (a *App) pollSub2APIVideoTask(ctx context.Context, binding service.Sub2APIB
 				return nil, &protocol.ImageGenerationError{Message: "视频上游任务已完成但没有返回视频", StatusCode: http.StatusBadGateway, Type: "server_error", Code: "upstream_error"}
 			}
 			return result, nil
-		case "failed", "error", "cancelled", "canceled":
+		case "failed", "error", "cancelled", "canceled", "expired":
 			message := firstNonEmpty(sub2APIErrorMessageFromPayload(result), "视频上游任务失败")
 			return nil, &protocol.ImageGenerationError{Message: message, StatusCode: http.StatusBadGateway, Type: "server_error", Code: "upstream_error"}
 		}
@@ -415,10 +423,15 @@ func videoResultContainers(result map[string]any) []map[string]any {
 	}
 }
 
-func (a *App) videoInputImages(body map[string]any, identity service.Identity) ([]protocol.UploadedImage, error) {
-	if body == nil {
-		return nil, nil
+func videoGenerationOptions(body map[string]any, outputFormatField string) service.VideoGenerationOptions {
+	return service.VideoGenerationOptions{
+		Duration: util.ToInt(body["duration"], 5), AspectRatio: util.Clean(body["aspect_ratio"]),
+		Resolution: util.Clean(body["resolution"]), EnhancePrompt: util.ToBool(body["enhance_prompt"]),
+		GenerateAudio: util.ToBool(body["generate_audio"]), OutputFormat: util.Clean(body[outputFormatField]),
 	}
+}
+
+func videoInputImageRefs(body map[string]any) []service.CanvasImageRef {
 	var refs []service.CanvasImageRef
 	for _, item := range util.AsMapSlice(body["images"]) {
 		refs = append(refs, service.CanvasImageRef{
@@ -428,26 +441,7 @@ func (a *App) videoInputImages(body map[string]any, identity service.Identity) (
 			Name:     util.Clean(item["name"]),
 		})
 	}
-	if len(refs) == 0 {
-		return nil, nil
-	}
-	out := make([]protocol.UploadedImage, 0, len(refs))
-	for index, ref := range refs {
-		value := firstNonEmpty(ref.Path, ref.LocalURL, ref.URL)
-		if value == "" {
-			continue
-		}
-		data, contentType, err := a.imageBytesForIdentity(value, identity)
-		if err != nil {
-			return nil, fmt.Errorf("读取视频输入图片失败：%w", err)
-		}
-		out = append(out, protocol.UploadedImage{
-			Data:        data,
-			Filename:    firstNonEmpty(ref.Name, fmt.Sprintf("video-input-%d.png", index+1)),
-			ContentType: firstNonEmpty(contentType, "image/png"),
-		})
-	}
-	return out, nil
+	return refs
 }
 
 func postJSON(ctx context.Context, client *http.Client, target string, body map[string]any, headers map[string]string) (map[string]any, error) {
