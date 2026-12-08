@@ -1,7 +1,12 @@
-import { isGrokImagineImageModel, isOfficialImageModel, isSeedreamImageModel, isGPTImage25Model } from "@/lib/api";
+import { imageReferenceInputLimitForCount, isGrokImagineImageModel, isOfficialImageModel, isSeedreamImageModel, isGPTImage25Model, type CanvasModelOption } from "@/lib/api";
+import { isImageArenaModel } from "@/lib/image-arena/image-arena-model-capabilities";
 import { buildImageTaskRequestParameters } from "@/lib/image-task-request";
 import { normalizeGrokImageAspectRatio, normalizeGrokImageQuality, normalizeGrokImageResolution, normalizeSeedreamImageAspectRatio, normalizeSeedreamImageResolution, normalizeGPTImage25Quality, type ImageQuality } from "@/lib/image-parameters";
 import { normalizeOfficialImageSize, normalizeOfficialImageResolution, normalizeOfficialImageQuality } from "@/lib/pro-studio/official-image-capabilities";
+export function promoReferenceModels(imageModels: readonly CanvasModelOption[]) {
+  return imageModels.filter(({ id }) => isImageArenaModel(id) && imageReferenceInputLimitForCount(id, 1) > 0);
+}
+
 export function promoModelParameters(model: string, ratio: string, hasReferences: boolean) {
   let size = ratio, imageResolution: string | undefined, quality: ImageQuality | undefined;
   if (isGrokImagineImageModel(model)) {

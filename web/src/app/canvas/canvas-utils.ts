@@ -28,14 +28,15 @@ import {
 import { compactImageModelSettings } from "@/lib/image-model-settings";
 import {
   CHAT_MODEL_OPTIONS,
-  IMAGE_CREATION_MODEL_OPTIONS,
+  availableImageModels,
   imageTaskSubmitCount,
   isSeedreamImageModel,
   isChatModel,
   isHiddenImageModelOption,
-  isImageCreationModel,
   modelIDLooksImageCapable,
-  modelIDLooksTextOnly,
+  OFFICIAL_IMAGE_MODEL,
+  usesOfficialImageRoute,
+  usesCodexImageRoute,
   supportsImageOutputCompression,
 } from "@/lib/api";
 
@@ -47,6 +48,7 @@ import {
   type SmartCanvasHistoryEntry,
   type SmartCanvasItem,
   type SmartCanvasItemData,
+  type SmartCanvasImageToolType,
   type SmartCanvasModelCatalog,
   type SmartCanvasRunRecord,
   type SmartCanvasSaveState,
@@ -290,7 +292,7 @@ export function normalizeSmartCanvas(input?: CanvasDocument | null): SmartCanvas
             x: Number(node.position?.x ?? 0),
             y: Number(node.position?.y ?? 0),
           },
-          data: normalizeItemData(node.data),
+          data: sanitizeSmartItemData(node.data, node.type),
         } satisfies SmartCanvasItem];
       })
     : [];
@@ -332,7 +334,7 @@ export function toCanvasPayload(canvas: SmartCanvasDocument): SmartCanvasDocumen
         x: Number(node.position?.x ?? 0),
         y: Number(node.position?.y ?? 0),
       },
-      data: sanitizeSmartItemData(node.data),
+      data: sanitizeSmartItemData(node.data, node.type),
     })),
     edges: normalizeSmartEdges(canvas.edges, new Set(canvas.nodes.map((node) => node.id))),
     viewport: normalizeViewport(canvas.viewport),
@@ -485,7 +487,7 @@ export function createGeneratorNode(position: { x: number; y: number }): SmartCa
     position,
     data: {
       prompt: "",
-      model: DEFAULT_COMPOSER.model,
+      model: "",
       size: DEFAULT_COMPOSER.size,
       size_user_modified: false,
       image_resolution: "",
@@ -986,7 +988,7 @@ export function imageFilesFromList(files: FileList | File[] | null | undefined) 
   return Array.from(files || []).filter((file) => file.type.startsWith("image/"));
 }
 
-export function normalizeModelCatalog(models: CanvasModelOption[]): SmartCanvasModelCatalog {
+export function normalizeModelCatalog(models: CanvasModelOption[], image = availableImageModels(models)): SmartCanvasModelCatalog {
   const enabledModels = models.filter((model) => model.enabled !== false && !isHiddenImageModelOption(model.id));
   const text = mergeCanvasModelOptions([
     ...enabledModels.filter((model) =>
@@ -1004,35 +1006,31 @@ export function normalizeModelCatalog(models: CanvasModelOption[]): SmartCanvasM
       enabled: true,
     })),
   ]);
-  const image = mergeCanvasModelOptions([
-    ...enabledModels.filter((model) =>
-      (canvasModelMatchesGroupMode(model, "image") && !modelIDLooksTextOnly(model.id)) ||
-      (!canvasModelHasGroupModes(model) &&
-      (modelHasCapability(model, "image") || model.kind === "image" || model.kind === "both") &&
-      isImageCreationModel(model.id) &&
-      !modelIDLooksTextOnly(model.id))
-    ),
-    ...IMAGE_CREATION_MODEL_OPTIONS.map((option) => ({
-      id: option.value,
-      name: option.label,
-      kind: "image" as const,
-      capabilities: ["image" as const],
-      enabled: true,
-    })),
-  ]);
   const video = models.filter((model) =>
     model.enabled !== false &&
     (canvasModelMatchesGroupMode(model, "video") || (!canvasModelHasGroupModes(model) && (modelHasCapability(model, "video") || model.kind === "video")))
   );
-  const autoImageModel: CanvasModelOption = { id: "auto", name: "auto", kind: "image", capabilities: ["image"], enabled: true };
   const autoTextModel: CanvasModelOption = { id: "auto", name: "auto", kind: "text", capabilities: ["chat"], enabled: true };
-  const withAuto = image.some((model) => model.id === "auto")
-    ? image
-    : [autoImageModel, ...image];
   const textWithAuto = text.some((model) => model.id === "auto")
     ? text
     : [autoTextModel, ...text];
-  return { all: models, text: textWithAuto, image: withAuto, video };
+  return { all: models, text: textWithAuto, image, video };
+}
+
+export function resolveCanvasImageModel(models: CanvasModelOption[], savedModel?: string, professional = false) {
+  const requested = professional ? OFFICIAL_IMAGE_MODEL : savedModel;
+  return requested ? models.find((model) => model.id === requested)?.id || "" : models[0]?.id || "";
+}
+
+export function promptSplitTemplateForNode(canvas: SmartCanvasDocument, node: SmartCanvasItem) {
+  return outgoingItems(canvas, node.id, ["image_generation"])[0] ||
+    canvas.nodes.find((item) => item.id === node.data?.prompt_split_template_node_id && item.type === "image_generation") ||
+    null;
+}
+
+export function canvasQuickImageToolModel(models: CanvasModelOption[], type: SmartCanvasImageToolType) {
+  return models.find(({ id }) => type !== "background_removal" ||
+    usesOfficialImageRoute(id) || usesCodexImageRoute(id) || isGPTImage25Model(id))?.id || "";
 }
 
 function mergeCanvasModelOptions(models: CanvasModelOption[]) {
@@ -1131,10 +1129,6 @@ function normalizeSmartEdges(edges: CanvasEdge[] | undefined, nodeIds: Set<strin
   return out;
 }
 
-function normalizeItemData(data?: SmartCanvasItemData): SmartCanvasItemData {
-  return sanitizeSmartItemData(data);
-}
-
 export function normalizeCanvasImageSize(value?: string) {
   return normalizePixelIconSizeAlias(cleanImageText(value)) || "1024x1024";
 }
@@ -1151,11 +1145,11 @@ function isUserModifiedCanvasImageResolution(data: SmartCanvasItemData, model?: 
   return data.image_resolution_user_modified === true || (resolution !== "" && resolution !== "1080p");
 }
 
-function sanitizeSmartItemData(data?: SmartCanvasItemData): SmartCanvasItemData {
+function sanitizeSmartItemData(data: SmartCanvasItemData | undefined, type: SmartCanvasItem["type"]): SmartCanvasItemData {
   if (!data) {
     return {};
   }
-  const model = typeof data.model === "string" && data.model ? data.model : "auto";
+  const model = typeof data.model === "string" && data.model ? data.model : type === "image_generation" ? "" : "auto";
   const seedream = isSeedreamImageModel(model);
   const size = seedream ? normalizeSeedreamImageAspectRatio(data.size, model) || "auto" : normalizeCanvasImageSize(data.size);
   const pixelIconSize = isPixelIconSize(size);

@@ -80,6 +80,8 @@ export function ImageArenaComposer({
   onSubmit,
 }: ImageArenaComposerProps) {
   const modelOptions = mode === "chat" ? chatModelOptions : imageModelOptions;
+  const submitDisabled = submitting || !prompt.trim() || slots.length === 0 ||
+    (mode === "image" && slots.some((slot) => !imageModelOptions.some((option) => option.value === slot.model)));
   const agentOptions = imageArenaAgentOptions(mode, modelOptions);
   const selectedFamilies = new Map(slots.map((slot) => [slot.familyId, slot.id]));
   const canAddSlot = slots.length < IMAGE_ARENA_MAX_AGENT_SLOTS && slots.length < new Set(agentOptions.map((option) => option.familyId)).size;
@@ -273,7 +275,7 @@ export function ImageArenaComposer({
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
-                void onSubmit();
+                if (!submitDisabled) void onSubmit();
               }
             }}
           />
@@ -322,7 +324,7 @@ export function ImageArenaComposer({
                 type="button"
                 size="icon"
                 className="size-11 shrink-0 rounded-full bg-[#8ea7ff] text-white shadow-[0_10px_24px_-14px_rgba(20,86,240,0.75)] transition hover:bg-[#1456f0] disabled:bg-[#e5e7eb] disabled:text-[#9ca3af] dark:bg-sky-500 dark:hover:bg-sky-400 dark:disabled:bg-muted dark:disabled:text-muted-foreground"
-                disabled={submitting || !prompt.trim() || slots.length === 0}
+                disabled={submitDisabled}
                 onClick={() => void onSubmit()}
                 title={submitLabel}
                 aria-label={submitLabel}

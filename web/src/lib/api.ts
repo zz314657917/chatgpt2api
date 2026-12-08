@@ -464,6 +464,19 @@ export function canvasModelHasCapability(model: CanvasModelOption, capability: "
   return Array.isArray(model.capabilities) && model.capabilities.includes(capability);
 }
 
+export function availableImageModels(items: readonly CanvasModelOption[]): CanvasModelOption[] {
+  const seen = new Set<string>();
+  return items.filter((model) => {
+    if (model.enabled === false || isHiddenImageModelOption(model.id) || seen.has(model.id)) return false;
+    if (model.group_modes?.length && !model.group_modes.includes("image")) return false;
+    const supportsImages = model.capabilities?.length
+      ? model.capabilities.includes("image")
+      : model.kind === "image" || model.kind === "both";
+    if (supportsImages) seen.add(model.id);
+    return supportsImages;
+  });
+}
+
 export function modelIDLooksImageCapable(model: string) {
   const lower = model.trim().toLowerCase();
   return [
@@ -2874,14 +2887,18 @@ export async function exportSocialProject(projectId: string, fileName?: string) 
   });
 }
 
-export async function fetchCanvasModels() {
-  const data = await httpRequest<{ items?: CanvasModelOption[] }>("/api/canvas/models", {
+export const SUB2API_BINDING_CHANGED_EVENT = "chatgpt2api:sub2api-binding-change";
+
+export async function fetchCanvasModelCatalog(signal?: AbortSignal) {
+  const data = await httpRequest<{ items: CanvasModelOption[]; image_error?: string }>("/api/canvas/models", {
+    signal,
     headers: {
       "Cache-Control": "no-cache",
       Pragma: "no-cache",
     },
   });
-  return Array.isArray(data.items) ? data.items : [];
+  if (!Array.isArray(data.items)) throw new Error("模型目录格式错误");
+  return { items: data.items, imageError: data.image_error || "" };
 }
 
 export async function fetchCanvases() {

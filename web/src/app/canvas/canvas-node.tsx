@@ -116,7 +116,7 @@ import {
   type ImageResolution,
 } from "@/lib/image-parameters";
 import { imageModelHasSettings } from "@/lib/image-model-settings";
-import { OFFICIAL_IMAGE_MODEL, normalizeProStudioState, type ProStudioState } from "@/lib/pro-studio";
+import { OFFICIAL_IMAGE_MODEL, normalizeProStudioState } from "@/lib/pro-studio";
 import type { ImageRatioPickerOption } from "@/lib/image-ratio-picker-options";
 import { cn } from "@/lib/utils";
 
@@ -152,6 +152,8 @@ import {
   isCanvasVideoModelSupported,
   normalizeCanvasVideoDuration,
   normalizeCanvasVideoRatio,
+  promptSplitTemplateForNode,
+  resolveCanvasImageModel,
   saveStateLabel,
   smartCanvasGroupCounts,
   smartCanvasRuns,
@@ -3085,6 +3087,7 @@ export const SmartCanvasNode = memo(function SmartCanvasNode({
           canvas={canvas}
           item={item}
           models={textModels}
+          imageModels={imageModels}
           running={running}
           lightweight={lightweightMedia}
           onUpdateData={(patch) => onUpdateItemData(item.id, patch)}
@@ -3202,7 +3205,7 @@ function PromptSplitNodeZoomSummary({ item }: { item: SmartCanvasItem }) {
   const images = item.data?.output?.images || item.data?.images || [];
   const status = item.data?.status ? statusLabel(item.data.status) : item.type === "image_generation" ? "待生成" : "等待结果";
   const detail = item.type === "image_generation"
-    ? displayModelLabel(item.data?.model || "auto")
+    ? (item.data?.model ? displayModelLabel(item.data.model) : "待选择模型")
     : images.length > 0
       ? `${images.length} 张图片`
       : status;
@@ -3939,6 +3942,7 @@ function LlmNodeBody({
   canvas,
   item,
   models,
+  imageModels,
   running,
   lightweight,
   onUpdateData,
@@ -3948,6 +3952,7 @@ function LlmNodeBody({
   canvas: SmartCanvasDocument;
   item: SmartCanvasItem;
   models: CanvasModelOption[];
+  imageModels: CanvasModelOption[];
   running: boolean;
   lightweight: boolean;
   onUpdateData: (patch: Partial<SmartCanvasItem["data"]>) => void;
@@ -3987,7 +3992,13 @@ function LlmNodeBody({
   const detailsText = splitCount > 1 ? splitItems.map((entry) => entry.prompt).join("\n\n") : outputText;
   const outputCharacterCount = detailsText.length.toLocaleString("zh-CN");
   const splitStatusText = promptSplitStatusLabel(splitStatus);
-  const runDisabled = running || !hasInput || (splitCount > 1 && upstreamImages.length > 0);
+  const template = splitCount > 1 && directGenerate ? promptSplitTemplateForNode(canvas, item) : null;
+  const directImageUnavailable = splitCount > 1 && directGenerate && !resolveCanvasImageModel(
+    imageModels,
+    template?.data?.model,
+    template?.data?.professional_mode === true || template?.data?.pro_studio_state?.enabled === true,
+  );
+  const runDisabled = running || !hasInput || (splitCount > 1 && upstreamImages.length > 0) || directImageUnavailable;
   const setSplitCount = (next: number) => onUpdateData({ split_count: Math.max(1, Math.min(10, Math.round(next) || 1)) });
   const runPromptSplit = (replacePrevious: boolean) => {
     onUpdateData({ prompt_split_replace_batch_id: replacePrevious ? item.data?.prompt_split_batch_id || "" : "" });
@@ -4143,7 +4154,7 @@ function LlmNodeBody({
           className="h-9 w-full rounded-lg bg-primary font-bold text-primary-foreground hover:bg-primary/90 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white"
           disabled={runDisabled}
           onClick={() => hasPreviousPromptSplit && splitCount > 1 ? setRerunDialogOpen(true) : onRunLlm()}
-          title={splitCount > 1 && upstreamImages.length > 0 ? "拆分模式暂不支持图片输入" : undefined}
+          title={directImageUnavailable ? "直接生图需要可用的图片模型" : splitCount > 1 && upstreamImages.length > 0 ? "拆分模式暂不支持图片输入" : undefined}
         >
           {running ? <LoaderCircle className="size-4 animate-spin" /> : <Bot className="size-4" />}
           {splitCount > 1
@@ -4153,6 +4164,7 @@ function LlmNodeBody({
             : "生成提示词"}
         </Button>
       )}
+      {directImageUnavailable && <p className="text-xs text-muted-foreground">直接生图需要可用的图片模型，请刷新目录或检查模板节点。</p>}
       <CanvasRunInsight item={item} />
       <Dialog open={rerunDialogOpen} onOpenChange={setRerunDialogOpen}>
         <DialogContent className={cn("w-[min(92vw,440px)] rounded-2xl", canvasPanelClass)} data-node-interactive="true" onPointerDown={stopNodeInteraction}>
@@ -4455,10 +4467,16 @@ function GeneratorNodeBody({
   const llmReferenceImageCountLabel = missingLlmReferenceImages.length === 1 ? "一张图" : `${missingLlmReferenceImages.length} 张图`;
   const outputImages = item.data?.output?.images || [];
   const nodeRunning = isActiveTask(item.data?.status);
-  const imageModel = item.data?.model || "auto";
-  const proStudioState = normalizeProStudioState(item.data?.pro_studio_state as Partial<ProStudioState> | undefined, "free_canvas");
-  const proStudioEnabled = item.data?.professional_mode === true || proStudioState.enabled;
-  const activeImageModel = proStudioEnabled ? OFFICIAL_IMAGE_MODEL : imageModel;
+  const proStudioEnabled = item.data?.professional_mode === true || item.data?.pro_studio_state?.enabled === true;
+  const proStudioState = normalizeProStudioState({ ...item.data?.pro_studio_state, enabled: proStudioEnabled }, "free_canvas");
+  const proStudioAvailable = models.some((model) => model.id === OFFICIAL_IMAGE_MODEL);
+  const activeImageModel = resolveCanvasImageModel(models, item.data?.model, proStudioEnabled);
+  const modelUnavailable = proStudioEnabled
+    ? "生产模式所需的图片模型当前不可用"
+    : item.data?.model ? "原模型当前不可用，请重新选择" : "暂无可用的图片模型";
+  const imageModelLabel = activeImageModel
+    ? displayModelLabel(activeImageModel, models.find((model) => model.id === activeImageModel)?.name)
+    : modelUnavailable;
   const grokImageModel = isGrokImagineImageModel(activeImageModel);
   const seedreamImageModel = isSeedreamImageModel(activeImageModel);
   const midjourneyImageModel = activeImageModel === MIDJOURNEY_IMAGE_MODEL;
@@ -4552,7 +4570,7 @@ function GeneratorNodeBody({
           <div className="line-clamp-4 whitespace-pre-wrap break-words text-xs leading-5" title={mergedPromptPreview}>{mergedPromptPreview || "等待提示词"}</div>
         </div>
         <div className="grid grid-cols-[1fr_auto] items-center gap-2 text-xs">
-          <div className="min-w-0 truncate font-semibold" title={displayModelLabel(activeImageModel)}>{displayModelLabel(activeImageModel)}</div>
+          <div className="min-w-0 truncate font-semibold" title={imageModelLabel}>{imageModelLabel}</div>
           <div className={cn("rounded-md border px-2 py-1", canvasDashedClass)}>{imageRatioLabel}</div>
         </div>
         <div className="flex items-center gap-2">
@@ -4561,7 +4579,7 @@ function GeneratorNodeBody({
           {nodeRunning ? (
             <Button type="button" variant="destructive" className="h-8 flex-1 text-xs font-black" onClick={onStopNode}><X className="mr-1 size-3.5" />中断</Button>
           ) : (
-            <Button type="button" className="h-8 flex-1 bg-zinc-950 text-xs font-black text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950" disabled={running || !mergedPromptPreview} onClick={onRunGenerator}><Zap className="mr-1 size-3.5" />图片生成</Button>
+            <Button type="button" className="h-8 flex-1 bg-zinc-950 text-xs font-black text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950" disabled={running || !mergedPromptPreview || !activeImageModel} onClick={onRunGenerator}><Zap className="mr-1 size-3.5" />图片生成</Button>
           )}
         </div>
       </div>
@@ -4640,7 +4658,7 @@ function GeneratorNodeBody({
           </div>
         ) : null}
       </div>
-      <ProStudioPanel
+      {proStudioAvailable ? <ProStudioPanel
         scope="canvas"
         state={proStudioState}
         onChange={(next) => onUpdateData({
@@ -4658,7 +4676,14 @@ function GeneratorNodeBody({
         inputClassName="h-8 min-w-0 border-0 bg-transparent px-0 text-right text-xs font-bold shadow-none focus-visible:ring-0 disabled:cursor-not-allowed"
         labelClassName={cn("text-[11px] font-bold", canvasSubtleTextClass)}
         compact
-      />
+      /> : (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Button type="button" variant="ghost" size="sm" disabled>生产模式不可用</Button>
+          {proStudioEnabled ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => onUpdateData({ professional_mode: false, pro_studio_state: { ...proStudioState, enabled: false } })}>切回普通模式</Button>
+          ) : null}
+        </div>
+      )}
       <div className={cn("min-w-0 gap-2", parameterLayout === "stacked" ? "grid grid-cols-1" : "flex")}>
         <Select
           value={activeImageModel}
@@ -4680,19 +4705,13 @@ function GeneratorNodeBody({
                 }
               : {}),
           })}
-          disabled={proStudioEnabled}
+          disabled={proStudioEnabled || models.length === 0}
         >
-          <SelectTrigger className={cn(canvasSelectClass, "min-w-0 flex-1")}>
-            <SelectValue placeholder="模型" />
+          <SelectTrigger aria-label="图片模型" className={cn(canvasSelectClass, "min-w-0 flex-1")}>
+            <SelectValue placeholder={modelUnavailable} />
           </SelectTrigger>
           <SelectContent>
-            {proStudioEnabled
-              ? (
-                  <SelectItem value={OFFICIAL_IMAGE_MODEL} textValue={OFFICIAL_IMAGE_MODEL}>
-                    <ModelProviderOptionLabel model={OFFICIAL_IMAGE_MODEL} label={OFFICIAL_IMAGE_MODEL} />
-                  </SelectItem>
-                )
-              : models.map((model) => (
+            {(proStudioEnabled ? models.filter((model) => model.id === OFFICIAL_IMAGE_MODEL) : models).map((model) => (
                   <SelectItem key={model.id} value={model.id} textValue={displayModelLabel(model.id, model.name || model.id)}>
                     <ModelProviderOptionLabel model={model.id} label={model.name || model.id} />
                   </SelectItem>
@@ -4756,7 +4775,7 @@ function GeneratorNodeBody({
         ) : null}
         {outputControlsSupported ? (
           <ImageOutputControls
-            imageModel={imageModel}
+            imageModel={activeImageModel}
             outputFormat={outputFormat}
             outputCompression={outputCompression}
             onOutputFormatChange={(output_format) => onUpdateData({ output_format })}
@@ -4854,7 +4873,7 @@ function GeneratorNodeBody({
         <Button
           type="button"
           className="h-10 w-full rounded-xl bg-primary font-bold text-primary-foreground hover:bg-primary/90 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white"
-          disabled={running || !mergedPromptPreview}
+          disabled={running || !mergedPromptPreview || !activeImageModel}
           onClick={onRunGenerator}
         >
           {running ? <LoaderCircle className="size-4 animate-spin" /> : <Zap className="size-4" />}

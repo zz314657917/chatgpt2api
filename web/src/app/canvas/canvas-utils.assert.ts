@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { canvasVideoModelProfile, canvasVideoModelResolution, canvasVideoModelResolutionOptions, createVideoItem, creationTasksToVideoAssets, normalizeCanvasVideoDuration, normalizeCanvasVideoOutputFormat, normalizeModelCatalog } from "@/app/canvas/canvas-utils";
+import { canvasQuickImageToolModel, canvasVideoModelProfile, canvasVideoModelResolution, canvasVideoModelResolutionOptions, createEmptySmartCanvas, createGeneratorNode, createVideoItem, creationTasksToVideoAssets, normalizeCanvasVideoDuration, normalizeCanvasVideoOutputFormat, normalizeModelCatalog, normalizeSmartCanvas, resolveCanvasImageModel, toCanvasPayload } from "@/app/canvas/canvas-utils";
 import type { CanvasModelOption, CreationTask } from "@/lib/api";
 
 const seedance25 = "doubao-seedance-2-5-260628";
@@ -20,13 +20,16 @@ assert.equal(canvasVideoModelResolution(seedanceOffer, "720p"), "1080p");
 assert.equal(canvasVideoModelResolution(seedanceOffer, "4K"), "4k");
 
 const catalog = normalizeModelCatalog([
-  { id: "gpt-5.5", name: "gpt-5.5", kind: "both", capabilities: ["chat", "image"], enabled: true },
+  { id: "gpt-5.5", name: "gpt-5.5", kind: "text", capabilities: ["chat"], enabled: true },
   { id: "gpt-image-2", name: "gpt-image-2", kind: "image", capabilities: ["image"], enabled: true },
+  { id: "gpt-image-2-official", name: "官方", kind: "image", capabilities: ["image"], enabled: false },
 ]);
 
-assert.equal(catalog.image.some((model) => model.id === "gpt-5.5"), false);
-assert.equal(catalog.image.some((model) => model.id === "gpt-image-2"), true);
-assert.equal(catalog.image.some((model) => model.id === "gpt-image-2-official"), true);
+assert.deepEqual(catalog.image.map((model) => model.id), ["gpt-image-2"]);
+assert.equal(resolveCanvasImageModel(catalog.image, ""), "gpt-image-2");
+assert.equal(resolveCanvasImageModel(catalog.image, "auto"), "");
+assert.equal(resolveCanvasImageModel(catalog.image, "old-image-model"), "");
+assert.equal(resolveCanvasImageModel(catalog.image, "gpt-image-2", true), "");
 assert.equal(catalog.text.some((model) => model.id === "auto"), true);
 assert.equal(catalog.text.some((model) => model.id === "gpt-5.5"), true);
 assert.equal(catalog.text.some((model) => model.id === "gpt-5.4"), true);
@@ -35,19 +38,15 @@ assert.equal(catalog.text.some((model) => model.id === "gpt-image-2"), false);
 
 const emptyCatalog = normalizeModelCatalog([]);
 
-assert.equal(emptyCatalog.image.some((model) => model.id === "gpt-image-2"), true);
-assert.equal(emptyCatalog.image.some((model) => model.id === "doubao-seedance-4-0"), true);
-assert.equal(emptyCatalog.image.some((model) => model.id === "doubao-seedance-4-5"), true);
-assert.equal(emptyCatalog.image.some((model) => model.id === "seedream-5-0-lite"), true);
-assert.equal(emptyCatalog.image.some((model) => model.id === "seedream-5-0-pro"), true);
+assert.deepEqual(emptyCatalog.image, []);
+assert.equal(resolveCanvasImageModel(emptyCatalog.image), "");
 assert.equal(emptyCatalog.text.some((model) => model.id === "gpt-5.5"), true);
 
 const groupedCatalog = normalizeModelCatalog([
   { id: "shared-model", name: "Shared Chat", kind: "text", capabilities: ["chat"], group_modes: ["chat"], enabled: true },
   { id: "shared-model", name: "Shared Image", kind: "image", capabilities: ["image"], group_modes: ["image"], enabled: true },
   { id: "custom-renderer", name: "Custom Renderer", kind: "image", capabilities: ["image"], group_modes: ["image"], enabled: true },
-  { id: "glm-4.7", name: "glm-4.7", kind: "image", capabilities: ["image"], group_modes: ["image"], enabled: true },
-  { id: "gpt-4.1", name: "gpt-4.1", kind: "image", capabilities: ["image"], group_modes: ["image"], enabled: true },
+  { id: "gpt-4.1", name: "gpt-4.1", kind: "text", capabilities: ["chat"], group_modes: ["image"], enabled: true },
   { id: "grok-imagine-image-2.0", name: "grok-imagine-image-2.0", kind: "image", capabilities: ["image"], group_modes: ["image"], enabled: true },
   { id: "shared-model", name: "Shared Video", kind: "video", capabilities: ["video"], group_modes: ["video"], enabled: true },
 ]);
@@ -55,10 +54,27 @@ const groupedCatalog = normalizeModelCatalog([
 assert.equal(groupedCatalog.text.some((model) => model.id === "shared-model" && model.name === "Shared Chat"), true);
 assert.equal(groupedCatalog.image.some((model) => model.id === "shared-model" && model.name === "Shared Image"), true);
 assert.equal(groupedCatalog.image.some((model) => model.id === "custom-renderer"), true);
-assert.equal(groupedCatalog.image.some((model) => model.id === "glm-4.7"), false);
 assert.equal(groupedCatalog.image.some((model) => model.id === "gpt-4.1"), false);
 assert.equal(groupedCatalog.image.some((model) => model.id === "grok-imagine-image-2.0"), true);
 assert.equal(groupedCatalog.video.some((model) => model.id === "shared-model" && model.name === "Shared Video"), true);
+
+assert.equal(canvasQuickImageToolModel(groupedCatalog.image, "detail_enhance"), "shared-model");
+assert.equal(canvasQuickImageToolModel(groupedCatalog.image, "background_removal"), "");
+assert.equal(canvasQuickImageToolModel([...groupedCatalog.image, ...catalog.image], "background_removal"), "gpt-image-2");
+
+const explicitOffers = normalizeModelCatalog([
+  { id: "auto", name: "上游自动", kind: "image", enabled: true },
+  { id: "gpt-image-2-official", name: "官方", kind: "image", enabled: true },
+]).image;
+assert.equal(resolveCanvasImageModel(explicitOffers, "auto"), "auto");
+assert.equal(resolveCanvasImageModel(explicitOffers, "auto", true), "gpt-image-2-official");
+
+const blankGenerator = createGeneratorNode({ x: 0, y: 0 });
+const savedCanvas = toCanvasPayload({
+  ...createEmptySmartCanvas(),
+  nodes: [blankGenerator, { ...blankGenerator, id: "old-generator", data: { ...blankGenerator.data, model: "old-image-model" } }],
+});
+assert.deepEqual(normalizeSmartCanvas(savedCanvas)?.nodes.map((node) => node.data?.model), ["", "old-image-model"]);
 
 const videoAssets = creationTasksToVideoAssets([
   {

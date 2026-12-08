@@ -13,9 +13,10 @@ import { capturePromoScope, inspectPromoProject, promoID, updatePromoProject, ty
 import { CropPreview } from "./crop-preview";
 
 const statusLabels: Record<string, string> = { submitting: "正在提交/待查询", queued: "排队中", running: "生成中", success: "已完成", error: "失败", cancelled: "已取消" };
-export function ApplicationPanel({ project, scope, onChange, refresh, chatAvailable, imageAvailable, previewHost }: {
+export function ApplicationPanel({ project, scope, onChange, refresh, chatAvailable, imageAvailable, permitsImageModel, previewHost }: {
   project: PromoProject; scope: string; onChange: (change: (p: PromoProject) => PromoProject) => void;
   refresh: () => Promise<void>; chatAvailable: boolean; imageAvailable: boolean;
+  permitsImageModel: (id: string) => boolean;
   previewHost: HTMLElement | null;
 }) {
   const a = applicationData(project);
@@ -90,16 +91,17 @@ export function ApplicationPanel({ project, scope, onChange, refresh, chatAvaila
         {v.taskId && activeStatus(v.status) ? <Button size="sm" variant="outline" onClick={() => void run(() => cancelCreationTask(v.taskId!))}>取消申请文案任务</Button> : null}
       </div>)}
     </details>
-    {previewHost ? createPortal(<ApplicationPreview project={project} scope={scope} a={a} correction={correction} setCorrection={setCorrection} format={format} setFormat={setFormat} version={version} measurement={measurement} measurementKey={measurementKey} confirmed={confirmed} busy={busy} imageAvailable={imageAvailable} working={working} inspection={inspection} change={change} run={run} setError={setError} />, previewHost) : null}
+    {previewHost ? createPortal(<ApplicationPreview project={project} scope={scope} a={a} correction={correction} setCorrection={setCorrection} format={format} setFormat={setFormat} version={version} measurement={measurement} measurementKey={measurementKey} confirmed={confirmed} busy={busy} imageAvailable={imageAvailable} permitsImageModel={permitsImageModel} working={working} inspection={inspection} change={change} run={run} setError={setError} />, previewHost) : null}
   </section>;
 }
 
-function ApplicationPreview({ project, scope, a, correction, setCorrection, format, setFormat, version, measurement, measurementKey, confirmed, busy, imageAvailable, working, inspection, change, run, setError }: {
+function ApplicationPreview({ project, scope, a, correction, setCorrection, format, setFormat, version, measurement, measurementKey, confirmed, busy, imageAvailable, permitsImageModel, working, inspection, change, run, setError }: {
   project: PromoProject; scope: string; a: PromoApplication; correction: string; setCorrection: (value: string) => void;
   format: "png" | "jpeg"; setFormat: (value: "png" | "jpeg") => void;
   version: PromoApplication["banners"][number] | undefined;
   measurement?: { key: string; bytes?: number; error?: string }; measurementKey: string;
   confirmed: boolean; busy: boolean; imageAvailable: boolean; working: boolean; inspection: string;
+  permitsImageModel: (id: string) => boolean;
   change: (changeApplication: (data: PromoApplication) => PromoApplication) => void;
   run: (operation: (signal: AbortSignal) => Promise<unknown>) => Promise<void>;
   setError: (value: string) => void;
@@ -112,7 +114,7 @@ function ApplicationPreview({ project, scope, a, correction, setCorrection, form
       {/[a-z]/i.test(a.headline + a.subtitle) ? <p role="alert" className="text-sm text-destructive">标题或副标题含英文字母，请删除或替换，不能提交生成。</p> : null}
       <Input aria-label="申请轮播修正要求" placeholder="修改要求" value={correction} disabled={busy} onChange={(e) => setCorrection(e.target.value)} />
       <div className="flex flex-wrap gap-2"><Button disabled={busy || working || !confirmed || !imageAvailable || /[a-z]/i.test(a.headline + a.subtitle) || !a.headline.trim()} onClick={() => void run((signal) => {
-        validateApplicationText(a.headline, a.subtitle); return submitApplicationTask(scope, project.id, "banner", correction, signal);
+        validateApplicationText(a.headline, a.subtitle); return submitApplicationTask(scope, project.id, "banner", correction, signal, permitsImageModel);
       })}>生成图片</Button>
         <label className="cursor-pointer rounded border px-3 py-2 text-sm">换图<input className="sr-only" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" onChange={(e) => {
           const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;

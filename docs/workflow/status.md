@@ -11,6 +11,8 @@ last_verified: 2026-10-15
 
 # Workflow Status
 
+- 2026-12-09：Task-038 生图模型目录统一已通过本地验收。六个入口共用当前身份目录；切换 Key、目录异常、旧模型和生产模式均有提交校验。Go 全量测试、前端 build/lint（两条既有警告）和 12 项独立 Chromium 检查通过。未对真实 Key 生图，未部署。见 [独立验收](qa-reports/task-038-image-catalog-qa.md)。
+
 - 2026-10-15：游戏推广申请素材增量最终 PASS。独立 Chromium 15+3 检查，PNG/JPEG 1082×300与10,000,000字节边界、申请TXT、文案/图片历史、裁剪人工确认、迟到结果、跨标签/刷新/账号/项目并发边界、原ZIP16均通过。build/lint/26申请+31批次断言通过，8源hash匹配、14保护hash不变。mock验收不代表真实AI图文质量或无英文像素已确认；真实模型验收另行执行。复核：`docs/workflow/contract-reviews/task-037-game-promo-application-final-review.md`。
 
 - 申请素材增量开发 READY：8个限定源码文件，新增独立3+1文案和1082×300轮播；开发 build/lint、26申请断言及31批次断言通过，14保护hash不变。主控已审原文件精确差异、确认原9/16映射不动，独立gpt-6.1-sol执行浏览器QA；真实AI成品仍未验收。

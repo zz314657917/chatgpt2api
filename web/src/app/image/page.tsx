@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Globe2, ImagePlus, LoaderCircle, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -10,6 +10,7 @@ import { ImageArenaResults } from "@/app/image/components/image-arena-results";
 import { ImageComposer } from "@/app/image/components/image-composer";
 import type { ImageLightboxItem } from "@/app/image/components/image-results";
 import { ImageRatioPicker } from "@/components/image-ratio-picker";
+import { ImageCatalogStatus } from "@/components/image-catalog-status";
 import {
   CUSTOM_IMAGE_ASPECT_RATIO,
   DEFAULT_IMAGE_CUSTOM_HEIGHT,
@@ -93,10 +94,8 @@ import {
   createImageGenerationTask,
   createManagedImageCollection,
   DEFAULT_CHAT_MODEL,
-  DEFAULT_IMAGE_MODEL,
   estimateImageBillingUnits,
   estimateImageDisplayPriceUSD,
-  fetchCanvasModels,
   fetchCreationTasks,
   fetchManagedImageCollections,
   fetchManagedImages,
@@ -112,12 +111,11 @@ import {
   isGrokImagineImageModel,
   isSeedreamImageModel,
   isChatModel,
-  isHiddenImageModelOption,
   isImageCreationModel,
+  isHiddenImageModelOption,
   isImageModel,
   isOfficialImageModel,
   modelIDLooksImageCapable,
-  modelIDLooksTextOnly,
   MANAGED_IMAGE_UNCLASSIFIED_COLLECTION_ID,
   updateManagedImageCollectionItems,
   supportsImageOutputCompression,
@@ -161,7 +159,8 @@ import {
   type ImageArenaAgentMode,
   type ImageArenaAgentSlotDraft,
 } from "@/lib/image-arena";
-import { authSessionFromLoginResponse, setVerifiedAuthSession } from "@/lib/session";
+import { authSessionFromLoginResponse, getCachedAuthSession, setVerifiedAuthSession } from "@/lib/session";
+import { useImageModelCatalog } from "@/lib/use-image-model-catalog";
 import { localizeErrorMessage } from "@/lib/request";
 import { useAppMeta } from "@/lib/use-app-meta";
 import { cn } from "@/lib/utils";
@@ -1227,12 +1226,9 @@ function sortImageConversations(conversations: ImageConversation[]) {
 
 function getStoredImageModel(): ImageModel {
   if (typeof window === "undefined") {
-    return DEFAULT_IMAGE_MODEL;
+    return "";
   }
-  const storedModel = window.localStorage.getItem(IMAGE_MODEL_STORAGE_KEY);
-  return isImageCreationModel(storedModel) && !isHiddenImageModelOption(storedModel)
-    ? storedModel
-    : DEFAULT_IMAGE_MODEL;
+  return window.localStorage.getItem(IMAGE_MODEL_STORAGE_KEY) || "";
 }
 
 function getStoredChatModel(): ImageModel {
@@ -1699,11 +1695,10 @@ function hasMenuOption(options: readonly ImageModelMenuOption[], value: string) 
   return options.some((option) => option.value === value);
 }
 
-function mergeImageModelOptions(
+function mergeChatModelOptions(
   remoteOptions: ImageModelMenuOption[],
   localOptions: readonly ImageModelMenuOption[],
   selectedModel: ImageModel,
-  mode: ComposerMode,
   preferRemoteOnly = false,
 ) {
   const seen = new Set<string>();
@@ -1722,7 +1717,7 @@ function mergeImageModelOptions(
     selectedModel &&
     !seen.has(selectedModel) &&
     !isHiddenImageModelOption(selectedModel) &&
-    modelMatchesComposerMode(mode, selectedModel)
+    isChatModel(selectedModel) && !modelIDLooksImageCapable(selectedModel)
   ) {
     merged.unshift({ value: selectedModel, label: displayModelLabel(selectedModel) });
   }
@@ -1737,43 +1732,23 @@ function pickMenuModel(
   return hasMenuOption(options, model) ? model : options[0]?.value || fallbackModel;
 }
 
-function modelMatchesComposerMode(mode: ComposerMode, model: ImageModel) {
-  if (mode === "chat") {
-    return isChatModel(model) && !modelIDLooksImageCapable(model);
-  }
-  return isImageCreationModel(model);
-}
-
-function remoteCanvasModelMatchesComposerMode(model: CanvasModelOption, mode: ComposerMode) {
+function remoteCanvasModelMatchesChat(model: CanvasModelOption) {
   const hasChatSignal = canvasModelHasCapability(model, "chat") || model.kind === "text" || model.kind === "both";
   const hasImageSignal = canvasModelHasCapability(model, "image") || model.kind === "image" || model.kind === "both" || isImageCreationModel(model.id);
   const hasVideoSignal = canvasModelHasCapability(model, "video") || model.kind === "video";
-  const isBuiltInChatModel = CHAT_MODEL_OPTIONS.some((option) => option.value === model.id);
   const isBuiltInImageModel = IMAGE_CREATION_MODEL_OPTIONS.some((option) => option.value === model.id);
-  if (mode === "chat") {
-    return hasChatSignal && !hasImageSignal && !hasVideoSignal && !isBuiltInImageModel && isChatModel(model.id) && !modelIDLooksImageCapable(model.id);
-  }
-  return hasImageSignal && !hasVideoSignal && !isBuiltInChatModel && !modelIDLooksTextOnly(model.id) && !(hasChatSignal && !modelIDLooksImageCapable(model.id));
+  return hasChatSignal && !hasImageSignal && !hasVideoSignal && !isBuiltInImageModel &&
+    isChatModel(model.id) && !modelIDLooksImageCapable(model.id);
 }
 
-function canvasModelsByCapability(models: CanvasModelOption[], capability: "chat" | "image") {
+function canvasChatModels(models: CanvasModelOption[]) {
   return models
     .filter((model) => model.enabled !== false)
-    .filter((model) => {
-      if (Array.isArray(model.group_modes) && model.group_modes.length > 0) {
-        return model.group_modes.includes(capability) && remoteCanvasModelMatchesComposerMode(model, capability);
-      }
-      const hasRequestedCapability =
-        canvasModelHasCapability(model, capability) ||
-        (capability === "chat" && (model.kind === "text" || model.kind === "both")) ||
-        (capability === "image" && (model.kind === "image" || model.kind === "both"));
-      if (!hasRequestedCapability) {
-        return false;
-      }
-      return remoteCanvasModelMatchesComposerMode(model, capability);
-    })
+    .filter((model) => (!model.group_modes?.length || model.group_modes.includes("chat")) && remoteCanvasModelMatchesChat(model))
     .map(modelMenuOption);
 }
+
+const UNAVAILABLE_IMAGE_MODEL_MESSAGE = "当前生图模型不可用，请选择可用模型后重试";
 
 function buildCreationTaskMessages(conversation: ImageConversation, activeTurnId: string): CreationTaskMessage[] {
   const messages: CreationTaskMessage[] = [];
@@ -2037,11 +2012,22 @@ async function recoverConversationHistory(items: ImageConversation[]) {
 
 
 function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof useAuthGuard>["session"]> }) {
+  const catalog = useImageModelCatalog(session);
+  const canSubmitImageModel = catalog.permits;
+  const isCatalogPending = catalog.loading || Boolean(catalog.error);
+  const isCurrentIdentity = useCallback(() => {
+    const current = getCachedAuthSession();
+    return current?.key === session.key && current?.subjectId === session.subjectId &&
+      current?.role === session.role && current?.provider === session.provider;
+  }, [session.key, session.provider, session.role, session.subjectId]);
   const location = useLocation();
   const navigate = useNavigate();
   const appMeta = useAppMeta();
   const isEmbeddedMode = useMemo(() => new URLSearchParams(location.search).get("ui_mode") === "embedded", [location.search]);
   const isSubmitDispatchingRef = useRef(false);
+  const queuedImageCatalogPermits = useRef(new Map<string, typeof catalog.permits>());
+  const runQueueRef = useRef<(conversationId: string) => Promise<void>>(async () => {});
+  const runConversationQueue = useCallback((conversationId: string) => runQueueRef.current(conversationId), []);
   const retryingImageIdsRef = useRef(new Set<string>());
   const cancelledTurnIdsRef = useRef(new Set<string>());
   const conversationsRef = useRef<ImageConversation[]>([]);
@@ -2091,7 +2077,6 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
   const [conversations, setConversations] = useState<ImageConversation[]>([]);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
-  const [remoteCanvasModels, setRemoteCanvasModels] = useState<CanvasModelOption[]>([]);
   const [lightboxImages, setLightboxImages] = useState<ImageLightboxItem[]>([]);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
@@ -2132,19 +2117,19 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
 
   const parsedCount = useMemo(() => normalizeRequestedImageCount(imageCount), [imageCount]);
   const chatModelOptions = useMemo(
-    () => mergeImageModelOptions(canvasModelsByCapability(remoteCanvasModels, "chat"), CHAT_MODEL_OPTIONS, chatModel, "chat", appMeta.luoye_independent_mode),
-    [appMeta.luoye_independent_mode, chatModel, remoteCanvasModels],
+    () => mergeChatModelOptions(canvasChatModels(catalog.items), CHAT_MODEL_OPTIONS, chatModel, appMeta.luoye_independent_mode),
+    [appMeta.luoye_independent_mode, chatModel, catalog.items],
   );
   const imageCreationModelOptions = useMemo(
-    () => mergeImageModelOptions(canvasModelsByCapability(remoteCanvasModels, "image"), IMAGE_CREATION_MODEL_OPTIONS, imageModel, "image"),
-    [imageModel, remoteCanvasModels],
+    () => catalog.models.map(modelMenuOption),
+    [catalog.models],
   );
   const effectiveChatModel = useMemo(
     () => pickMenuModel(chatModelOptions, chatModel, DEFAULT_CHAT_MODEL),
     [chatModel, chatModelOptions],
   );
   const effectiveImageModel = useMemo(
-    () => pickMenuModel(imageCreationModelOptions, imageModel, DEFAULT_IMAGE_MODEL),
+    () => pickMenuModel(imageCreationModelOptions, imageModel, ""),
     [imageCreationModelOptions, imageModel],
   );
   const composerModel = composerMode === "chat" ? effectiveChatModel : effectiveImageModel;
@@ -2416,6 +2401,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
   }, [conversations]);
 
   useEffect(() => {
+    if (arenaMode === "image" && isCatalogPending) return;
     if (arenaModelOptions.length === 0) {
       setArenaSlots([]);
       return;
@@ -2458,35 +2444,13 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         .join("|");
       return currentKey === nextKey ? current : sanitized;
     });
-  }, [arenaMode, arenaModelOptions]);
+  }, [arenaMode, arenaModelOptions, isCatalogPending]);
 
   useEffect(() => {
     if (arenaSlots.length > 0) {
       saveStoredArenaAgentSelections(arenaMode, arenaSlots);
     }
   }, [arenaMode, arenaSlots]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadModelCatalog = async () => {
-      try {
-        const models = await fetchCanvasModels();
-        if (!cancelled) {
-          setRemoteCanvasModels(models);
-        }
-      } catch {
-        if (!cancelled) {
-          setRemoteCanvasModels([]);
-        }
-      }
-    };
-
-    void loadModelCatalog();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     const node = composerDockRef.current;
@@ -2620,10 +2584,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
     const prompt = intent.prompt.trim() || "参考这张图，生成一张风格、主体和构图相近的新图片。";
     const sizeSelection = getImageSizeSelectionFromSize(intent.requestedSize || intent.resolutionPreset || "");
     const outputFormat = isImageOutputFormat(intent.outputFormat) ? intent.outputFormat : DEFAULT_IMAGE_OUTPUT_FORMAT;
-    const intentModel =
-      isImageModel(intent.model) && modelIDLooksImageCapable(intent.model)
-        ? intent.model
-        : imageCreationModelOptions[0]?.value || DEFAULT_IMAGE_MODEL;
+    const intentModel = intent.model || "";
 
     setSelectedConversationId(null);
     setComposerMode("image");
@@ -2685,7 +2646,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       .finally(() => {
         toast.dismiss(toastId);
       });
-  }, [imageCreationModelOptions, isLoadingHistory]);
+  }, [isLoadingHistory]);
 
   useEffect(() => {
     if (!selectedConversationId) {
@@ -2738,13 +2699,6 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       setChatModel(nextModel);
     }
   }, [chatModel, chatModelOptions]);
-
-  useEffect(() => {
-    const nextModel = pickMenuModel(imageCreationModelOptions, imageModel, DEFAULT_IMAGE_MODEL);
-    if (nextModel !== imageModel) {
-      setImageModel(nextModel);
-    }
-  }, [imageCreationModelOptions, imageModel]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -2914,7 +2868,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
   );
 
   const ensureReferenceUploads = useCallback(
-    async (conversationId: string, snapshot: ImageConversation, turn: ImageTurn) => {
+    async (conversationId: string, snapshot: ImageConversation, turn: ImageTurn, canUpload: () => boolean) => {
       const referenceImages = turn.referenceImages;
       if (referenceImages.length === 0) {
         throw new Error("未找到可用的参考图");
@@ -2967,12 +2921,14 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
             ),
           snapshot,
         );
+        if (!canUpload()) throw new Error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
         try {
           const file = referenceImageUploadFile(image, turn.id, index);
           const item = await uploadCreationTaskReferenceImage(file, clientReferenceId, {
             conversationId,
             turnId: turn.id,
           });
+          if (!canUpload()) throw new Error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
           nextIds.push(item.id);
           await updateTurnReferenceImages(
             conversationId,
@@ -2992,6 +2948,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
             snapshot,
           );
         } catch (error) {
+          if (!isCurrentIdentity()) throw error;
           const message = formatCreationTaskError(error, "参考图上传失败");
           await updateTurnReferenceImages(
             conversationId,
@@ -3014,7 +2971,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       }
       return nextIds;
     },
-    [updateTurnProgress, updateTurnReferenceImages],
+    [isCurrentIdentity, updateTurnProgress, updateTurnReferenceImages],
   );
 
   const clearComposerInputs = useCallback(() => {
@@ -3042,14 +2999,14 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       setChatModel((current) => pickMenuModel(chatModelOptions, current, DEFAULT_CHAT_MODEL));
       return;
     }
-    setImageModel((current) => pickMenuModel(imageCreationModelOptions, current, DEFAULT_IMAGE_MODEL));
-  }, [chatModelOptions, imageCreationModelOptions]);
+  }, [chatModelOptions]);
 
   const handleComposerModelChange = useCallback((value: ImageModel) => {
     if (composerMode === "chat") {
       setChatModel(value);
       return;
     }
+    if (!canSubmitImageModel(value)) return;
     setImageModel(value);
     if (isGPTImage25Model(value)) {
       setImageCount((current) => String(Math.min(4, Number(current) || 1)));
@@ -3075,12 +3032,11 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       setImageResolution((current) => normalizeSeedreamImageResolution(current, value));
       setImageOutputFormat((current) => normalizeImageOutputFormatForModel(value, current));
     }
-  }, [composerMode]);
+  }, [canSubmitImageModel, composerMode]);
 
   const switchComposerToImageMode = useCallback(() => {
     setComposerMode("image");
-    setImageModel((current) => pickMenuModel(imageCreationModelOptions, current, DEFAULT_IMAGE_MODEL));
-  }, [imageCreationModelOptions]);
+  }, []);
 
   const handleCreateDraft = useCallback(() => {
     setSelectedConversationId(null);
@@ -3895,7 +3851,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       conversationId,
       turnId,
       prompt: targetTurn.prompt,
-      model: targetTurn.model || (targetTurn.mode === "chat" ? chatModelOptions[0]?.value || DEFAULT_CHAT_MODEL : imageCreationModelOptions[0]?.value || DEFAULT_IMAGE_MODEL),
+      model: targetTurn.model || (targetTurn.mode === "chat" ? chatModelOptions[0]?.value || DEFAULT_CHAT_MODEL : ""),
       mode: targetTurn.mode,
       count: targetTurn.mode === "chat" ? "1" : String(requestedImageCountForModel(targetTurn.model, targetTurn.count || targetTurn.images.length || 1)),
       sizeMode: targetTurn.mode === "chat" ? "auto" : sizeSelection.mode,
@@ -3920,7 +3876,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       visibility: targetTurn.visibility || "private",
       referenceImages: targetTurn.mode === "chat" ? [] : targetTurn.referenceImages,
     });
-  }, [chatModelOptions, imageCreationModelOptions]);
+  }, [chatModelOptions]);
 
   const handleEditReferenceImageChange = useCallback(async (files: File[]) => {
     if (files.length === 0) {
@@ -3984,6 +3940,8 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
 
   const runArenaConversationQueue = useCallback(
     async (conversationId: string, snapshot: ImageConversation, activeTurn: ImageTurn) => {
+      const queuedPermit = queuedImageCatalogPermits.current.get(activeTurn.id) ?? canSubmitImageModel;
+      const canSubmitRun = (model: ImageModel) => queuedPermit(model) && canSubmitImageModel(model);
       const activeTurnKey = imageTurnProgressKey(conversationId, activeTurn.id);
       const startedAt = imageTurnStartedAtTimestamp(activeTurn.processingStartedAt, activeTurn.createdAt);
       updateTurnProgress(conversationId, activeTurn.id, {
@@ -4086,8 +4044,10 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         if (activeTurn.arenaMode === "image" && activeTurn.referenceImages.length > activeReferenceLimit) {
           throw new Error(`${referenceImageLimitMessage(activeReferenceLimit)}，请移除多余图片后再生成`);
         }
-        const referenceImageIds = activeTurn.arenaMode === "image" && activeTurn.referenceImages.length > 0
-          ? await ensureReferenceUploads(conversationId, snapshot, activeTurn)
+        const hasSubmittableImageRun = () => activeTurn.arenaMode !== "chat" &&
+          (activeTurn.arenaRuns || []).some((run) => !isArenaRunTerminal(run) && !run.taskId && canSubmitRun(run.model));
+        const referenceImageIds = hasSubmittableImageRun() && activeTurn.referenceImages.length > 0
+          ? await ensureReferenceUploads(conversationId, snapshot, activeTurn, hasSubmittableImageRun)
           : [];
         const publicImageUrls = activeTurn.arenaMode === "image" ? publicReferenceImageUrls(activeTurn.referenceImages) : [];
         const taskMessages = buildCreationTaskMessages(snapshot, activeTurn.id);
@@ -4121,6 +4081,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
                 },
               );
             } else {
+              if (!canSubmitRun(run.model)) throw new Error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
               const settings = {
                 aspectRatio: activeTurn.size || activeTurn.sizeSelection?.aspectRatio || "1:1",
                 qualityTier: activeTurn.quality === "high" ? "production" as const : activeTurn.quality === "low" ? "draft" as const : "standard" as const,
@@ -4149,6 +4110,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
                 warnings: adaptation.warnings,
                 submittedFields: imageArenaSubmittedFields({ ...payload, extraBody }),
               }));
+              if (!canSubmitRun(payload.model)) throw new Error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
               task = referenceImageIds.length > 0
                 ? await createImageEditTaskFromReferenceIds(
                     clientTaskId,
@@ -4187,9 +4149,10 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
                     extraBody,
                   );
             }
-            await applyTaskToRun(run.id, task);
+            if (activeTurn.arenaMode === "chat" || isCurrentIdentity()) await applyTaskToRun(run.id, task);
             return task;
           } catch (error) {
+            if (activeTurn.arenaMode !== "chat" && !isCurrentIdentity()) return null;
             const message = formatCreationTaskError(error, "提交模型任务失败");
             await markRun(run.id, (current) => ({
               ...current,
@@ -4216,7 +4179,9 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
             detail: `还有 ${pollingRuns.length} 个模型任务未完成`,
           });
           await sleep(IMAGE_ARENA_POLL_INTERVAL_MS);
+          if (activeTurn.arenaMode !== "chat" && !isCurrentIdentity()) return;
           const taskList = await fetchCreationTasks(pollingRuns.map((run) => run.taskId || ""));
+          if (activeTurn.arenaMode !== "chat" && !isCurrentIdentity()) return;
           for (const task of taskList.items) {
             const run = pollingRuns.find((item) => item.taskId === task.id);
             if (run) {
@@ -4254,11 +4219,12 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         if (activeTurn.arenaMode === "image") {
           window.dispatchEvent(new Event(QUOTA_REFRESH_EVENT));
         }
-        if (session.role === "user") {
+        if (session.role === "user" && (activeTurn.arenaMode === "chat" || isCurrentIdentity())) {
           const data = await fetchProfile();
-          await setVerifiedAuthSession(authSessionFromLoginResponse(data, session.key));
+          if (activeTurn.arenaMode === "chat" || isCurrentIdentity()) await setVerifiedAuthSession(authSessionFromLoginResponse(data, session.key));
         }
       } catch (error) {
+        if (activeTurn.arenaMode !== "chat" && !isCurrentIdentity()) return;
         const message = formatCreationTaskError(error, activeTurn.arenaMode === "chat" ? "多智能体回答失败" : "多模型生图失败");
         await updateConversation(conversationId, (current) => {
           const conversation = current ?? snapshot;
@@ -4288,14 +4254,15 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         });
         toast.error(message);
       } finally {
+        if (queuedImageCatalogPermits.current.get(activeTurn.id) === queuedPermit) queuedImageCatalogPermits.current.delete(activeTurn.id);
         clearTurnProgress(conversationId, activeTurn.id);
         cancelledTurnIdsRef.current.delete(activeTurnKey);
       }
     },
-    [clearTurnProgress, ensureReferenceUploads, session.key, session.role, updateConversation, updateTurnProgress],
+    [canSubmitImageModel, clearTurnProgress, ensureReferenceUploads, isCurrentIdentity, session.key, session.role, updateConversation, updateTurnProgress],
   );
 
-  const runConversationQueue = useCallback(
+  const processConversationQueue = useCallback(
     async (conversationId: string) => {
       if (activeConversationQueueIds.has(conversationId)) {
         return;
@@ -4310,6 +4277,10 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
               turn.images.some((image) => image.status === "loading"),
           );
       if (!snapshot || !activeTurn) {
+        return;
+      }
+      const isImageTurn = snapshot.kind === "arena" ? activeTurn.arenaMode !== "chat" : activeTurn.mode !== "chat";
+      if (isImageTurn && (!isCurrentIdentity() || isCatalogPending)) {
         return;
       }
 
@@ -4335,6 +4306,8 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         return;
       }
       const activeTurnKey = imageTurnProgressKey(conversationId, activeTurn.id);
+      const queuedPermit = queuedImageCatalogPermits.current.get(activeTurn.id) ?? canSubmitImageModel;
+      const canSubmitTurn = () => queuedPermit(activeTurn.model) && canSubmitImageModel(activeTurn.model);
       const activeTurnStartedAt = imageTurnStartedAtTimestamp(activeTurn.processingStartedAt, activeTurn.createdAt);
       updateTurnProgress(conversationId, activeTurn.id, {
         message: activeTurn.mode === "chat" ? "正在准备对话请求" : "正在准备生成任务",
@@ -4423,8 +4396,8 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         if (usesReferenceImages(activeTurn.mode) && activeTurn.referenceImages.length > activeReferenceLimit) {
           throw new Error(`${referenceImageLimitMessage(activeReferenceLimit)}，请移除多余图片后再生成`);
         }
-        const referenceImageIds = usesReferenceImages(activeTurn.mode)
-          ? await ensureReferenceUploads(conversationId, snapshot, activeTurn)
+        const referenceImageIds = usesReferenceImages(activeTurn.mode) && canSubmitTurn()
+          ? await ensureReferenceUploads(conversationId, snapshot, activeTurn, canSubmitTurn)
           : [];
         const publicImageUrls = usesReferenceImages(activeTurn.mode)
           ? publicReferenceImageUrls(activeTurn.referenceImages)
@@ -4489,6 +4462,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
             }
             return createChatCompletionTask(group.taskId, activeTurn.prompt, activeTurn.model, taskMessages, undefined, activeTurnExtraBody);
           }
+          if (!canSubmitTurn()) throw new Error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
           if (usesReferenceImages(activeTurn.mode)) {
             return createImageEditTaskFromReferenceIds(
               group.taskId,
@@ -4532,7 +4506,34 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
           message: activeTurn.mode === "chat" ? "正在提交对话请求" : "正在提交生成请求",
           detail: activeTurn.mode === "chat" ? "对话任务正在入队" : `${pendingTaskGroups.length} 个图片任务正在入队`,
         });
-        const submitted = await Promise.all(pendingTaskGroups.map(submitTaskGroup));
+        const submitOrRecoverTaskGroups = async (groups: typeof pendingTaskGroups) => {
+          if (!isImageTurn || canSubmitTurn()) {
+            return Promise.all(groups.map(submitTaskGroup));
+          }
+          if (!isCurrentIdentity() || groups.length === 0) return [];
+          const taskList = await fetchCreationTasks(groups.map((group) => group.taskId));
+          if (!isCurrentIdentity()) return [];
+          const existingIds = new Set(taskList.items.map((task) => task.id));
+          const missingIds = new Set(groups.filter((group) => !existingIds.has(group.taskId)).map((group) => group.taskId));
+          if (missingIds.size) {
+            await updateConversation(conversationId, (current) => {
+              const conversation = current ?? snapshot;
+              return {
+                ...conversation,
+                turns: conversation.turns.map((turn) => {
+                  if (turn.id !== activeTurn.id) return turn;
+                  const images = turn.images.map((image) => image.status === "loading" && image.taskId && missingIds.has(image.taskId)
+                    ? { ...image, status: "error" as const, error: UNAVAILABLE_IMAGE_MODEL_MESSAGE }
+                    : image);
+                  return { ...turn, ...deriveTurnStatusFromTaskMap(turn, images), images };
+                }),
+              };
+            });
+          }
+          return taskList.items;
+        };
+        const submitted = await submitOrRecoverTaskGroups(pendingTaskGroups);
+        if (isImageTurn && !isCurrentIdentity()) return;
         let activeTaskIds = new Set(submitted.filter(isActiveCreationTask).map((task) => task.id));
         await applyTasks(submitted);
         const submittedStatus =
@@ -4566,7 +4567,9 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
             detail: imageTaskLoadingDetail(progressTurn, progressCopy.detail),
           });
           await sleep(2000);
+          if (isImageTurn && !isCurrentIdentity()) return;
           const taskList = await fetchCreationTasks(pollingTaskIds);
+          if (isImageTurn && !isCurrentIdentity()) return;
           activeTaskIds = new Set(taskList.items.filter(isActiveCreationTask).map((task) => task.id));
           if (taskList.items.length > 0) {
             await applyTasks(taskList.items);
@@ -4580,7 +4583,8 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
               const count = latestTurn.images.filter((image) => image.status === "loading" && image.taskId === taskId).length;
               return count > 0 ? [{ taskId, count }] : [];
             });
-            const resubmitted = await Promise.all(missingTaskGroups.map(submitTaskGroup));
+            const resubmitted = await submitOrRecoverTaskGroups(missingTaskGroups);
+            if (isImageTurn && !isCurrentIdentity()) return;
             if (resubmitted.length > 0) {
               await applyTasks(resubmitted);
             }
@@ -4596,9 +4600,10 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         }
         if (session.role === "user") {
           const data = await fetchProfile();
-          await setVerifiedAuthSession(authSessionFromLoginResponse(data, session.key));
+          if (!isImageTurn || isCurrentIdentity()) await setVerifiedAuthSession(authSessionFromLoginResponse(data, session.key));
         }
       } catch (error) {
+        if (isImageTurn && !isCurrentIdentity()) return;
         const message = formatCreationTaskError(error, activeTurn.mode === "chat" ? "对话请求失败" : "生成图片失败");
         await updateConversation(conversationId, (current) => {
           const conversation = current ?? snapshot;
@@ -4621,6 +4626,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         });
         toast.error(message);
       } finally {
+        if (queuedImageCatalogPermits.current.get(activeTurn.id) === queuedPermit) queuedImageCatalogPermits.current.delete(activeTurn.id);
         clearTurnProgress(conversationId, activeTurn.id);
         cancelledTurnIdsRef.current.delete(activeTurnKey);
         activeConversationQueueIds.delete(conversationId);
@@ -4640,8 +4646,14 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         }
       }
     },
-    [clearTurnProgress, ensureReferenceUploads, runArenaConversationQueue, session.key, session.role, updateConversation, updateTurnProgress],
+    [canSubmitImageModel, clearTurnProgress, ensureReferenceUploads, isCatalogPending, isCurrentIdentity, runArenaConversationQueue, runConversationQueue, session.key, session.role, updateConversation, updateTurnProgress],
   );
+  useLayoutEffect(() => {
+    runQueueRef.current = processConversationQueue;
+    return () => {
+      runQueueRef.current = async () => {};
+    };
+  }, [processConversationQueue]);
   useEffect(() => {
     for (const conversation of conversations) {
       if (
@@ -4657,7 +4669,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         void runConversationQueue(conversation.id);
       }
     }
-  }, [conversations, runConversationQueue]);
+  }, [catalog.error, catalog.loading, catalog.models, conversations, runConversationQueue]);
 
   const handleRemoveReferenceBackground = useCallback((index: number) => {
     const image = referenceImages[index];
@@ -4683,6 +4695,10 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
   const handleSubmitAiBackgroundRemoval = useCallback(
     async () => {
       if (!backgroundRemovalDraft) {
+        return;
+      }
+      if (!canSubmitImageModel(effectiveImageModel)) {
+        toast.error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
         return;
       }
       const prompt = buildAiBackgroundRemovalPrompt(backgroundRemovalDraft.prompt);
@@ -4731,6 +4747,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       };
 
       setBackgroundRemovalSubmitting(true);
+      queuedImageCatalogPermits.current.set(turnId, canSubmitImageModel);
       try {
         await updateConversation(targetConversationId, (current) => {
           const conversation = current ?? targetConversation;
@@ -4753,6 +4770,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         void runConversationQueue(targetConversationId);
         toast.success("已加入 AI 抠图队列，结果可能会重绘");
       } catch (error) {
+        queuedImageCatalogPermits.current.delete(turnId);
         toast.error(formatCreationTaskError(error, "提交 AI 抠图失败"));
       } finally {
         setBackgroundRemovalSubmitting(false);
@@ -4760,6 +4778,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
     },
     [
       backgroundRemovalDraft,
+      canSubmitImageModel,
       defaultImageVisibility,
       effectiveImageModel,
       runConversationQueue,
@@ -4924,6 +4943,10 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         toast.error(uniqueImageIndexes.length === 1 ? "只有失败图片、缺失数据图片或模型文本回复可以重试" : "没有可重试的失败项");
         return;
       }
+      if (targetTurn.mode !== "chat" && !canSubmitImageModel(targetTurn.model)) {
+        toast.error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
+        return;
+      }
       if (!targetTurn.prompt.trim()) {
         toast.error("请输入提示词");
         return;
@@ -4944,6 +4967,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
           imageTaskBatchId(`${targetTurn.id}-${retryRunId}`, imageIndex, targetTurn.model),
         ]),
       );
+      if (targetTurn.mode !== "chat") queuedImageCatalogPermits.current.set(turnId, canSubmitImageModel);
       try {
         await updateConversation(conversationId, (current) => {
           const conversation = current ?? targetConversation;
@@ -4988,6 +5012,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         void runConversationQueue(conversationId);
         toast.success(retryableIndexes.length === 1 ? "已加入重试队列" : `已加入 ${retryableIndexes.length} 个重试任务`);
       } catch (error) {
+        queuedImageCatalogPermits.current.delete(turnId);
         toast.error(formatCreationTaskError(error, "提交重试失败"));
       } finally {
         for (const imageIndex of retryableIndexes) {
@@ -4995,7 +5020,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         }
       }
     },
-    [runConversationQueue, updateConversation],
+    [canSubmitImageModel, runConversationQueue, updateConversation],
   );
 
   const handleRetryImage = useCallback(
@@ -5022,8 +5047,13 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         toast.error("当前模型正在处理，稍后再重试");
         return;
       }
+      if (targetTurn.arenaMode !== "chat" && !canSubmitImageModel(targetRun.model)) {
+        toast.error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
+        return;
+      }
       const now = new Date().toISOString();
       const nextRunId = createId();
+      if (targetTurn.arenaMode !== "chat") queuedImageCatalogPermits.current.set(turnId, canSubmitImageModel);
       await updateConversation(conversationId, (current) => {
         const conversation = current ?? targetConversation;
         return {
@@ -5067,7 +5097,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       void runConversationQueue(conversationId);
       toast.success("已重试此模型");
     },
-    [runConversationQueue, updateConversation],
+    [canSubmitImageModel, runConversationQueue, updateConversation],
   );
 
   const handleFavoriteArenaImage = useCallback(async (image: StoredImage) => {
@@ -5189,6 +5219,10 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         toast.error("当前轮次正在处理，稍后再重新生成");
         return;
       }
+      if (targetTurn.mode !== "chat" && !canSubmitImageModel(targetTurn.model)) {
+        toast.error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
+        return;
+      }
       if (usesReferenceImages(targetTurn.mode) && targetTurn.referenceImages.length === 0) {
         toast.error("未找到可用的参考图");
         return;
@@ -5196,6 +5230,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
 
       const now = new Date().toISOString();
       const regenerationId = createId();
+      if (targetTurn.mode !== "chat") queuedImageCatalogPermits.current.set(turnId, canSubmitImageModel);
       await updateConversation(conversationId, (current) => {
         const conversation = current ?? targetConversation;
         const isFirstTurn = conversation.turns[0]?.id === turnId;
@@ -5234,7 +5269,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       void runConversationQueue(conversationId);
       toast.success("已加入重新生成队列");
     },
-    [resetReferenceUploads, runConversationQueue, updateConversation],
+    [canSubmitImageModel, resetReferenceUploads, runConversationQueue, updateConversation],
   );
 
   const handleSaveEditingTurn = useCallback(
@@ -5261,14 +5296,16 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       }
 
       const mode = draft.mode === "chat" ? "chat" : getComposerConversationMode("image", draft.referenceImages);
+      if (regenerate && mode !== "chat" && !canSubmitImageModel(draft.model)) {
+        toast.error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
+        return;
+      }
       const effectiveDraftModel =
         mode === "chat"
           ? hasMenuOption(chatModelOptions, draft.model)
             ? draft.model
             : chatModelOptions[0]?.value || DEFAULT_CHAT_MODEL
-          : hasMenuOption(imageCreationModelOptions, draft.model)
-            ? draft.model
-            : imageCreationModelOptions[0]?.value || DEFAULT_IMAGE_MODEL;
+          : draft.model;
       const imageCount = mode === "chat" ? 1 : requestedImageCountForModel(effectiveDraftModel, draft.count);
       const referenceImages = usesReferenceImages(mode) ? draft.referenceImages : [];
       const draftReferenceLimit = imageReferenceInputLimitForCount(effectiveDraftModel, imageCount);
@@ -5333,6 +5370,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       }
       const now = new Date().toISOString();
       const regenerationId = createId();
+      if (regenerate && mode !== "chat") queuedImageCatalogPermits.current.set(draft.turnId, canSubmitImageModel);
       await updateConversation(draft.conversationId, (current) => {
         const conversation = current ?? targetConversation;
         const isFirstTurn = conversation.turns[0]?.id === draft.turnId;
@@ -5400,7 +5438,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
         toast.success("已保存编辑设置");
       }
     },
-    [chatModelOptions, editingTurnDraft, imageCreationModelOptions, resetReferenceUploads, runConversationQueue, updateConversation],
+    [canSubmitImageModel, chatModelOptions, editingTurnDraft, resetReferenceUploads, runConversationQueue, updateConversation],
   );
 
   const handleSubmit = async () => {
@@ -5414,6 +5452,10 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       return;
     }
     if (selectedConversationIsArena) {
+      if (arenaMode === "image" && (!arenaSlots.length || arenaSlots.some((slot) => !canSubmitImageModel(slot.model)))) {
+        toast.error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
+        return;
+      }
       if (arenaSlots.length < 1) {
         toast.error("请至少保留一个智能体");
         return;
@@ -5531,6 +5573,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
             };
         setSelectedConversationId(conversationId);
         clearComposerInputs();
+        if (arenaMode === "image") queuedImageCatalogPermits.current.set(turnId, canSubmitImageModel);
         await persistConversation(baseConversation);
         toast.message(`将同时创建 ${arenaSlots.length} 个任务`);
         void runConversationQueue(conversationId);
@@ -5539,6 +5582,10 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       } finally {
         isSubmitDispatchingRef.current = false;
       }
+      return;
+    }
+    if (composerMode === "image" && !canSubmitImageModel(effectiveImageModel)) {
+      toast.error(UNAVAILABLE_IMAGE_MODEL_MESSAGE);
       return;
     }
     if (!hasEnoughBilling(session, estimatedBillingUnits)) {
@@ -5553,7 +5600,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       const effectiveModel =
         effectiveImageMode === "chat"
           ? pickMenuModel(chatModelOptions, chatModel, DEFAULT_CHAT_MODEL)
-          : pickMenuModel(imageCreationModelOptions, imageModel, DEFAULT_IMAGE_MODEL);
+          : effectiveImageModel;
       const requestedCount = effectiveImageMode === "chat" ? 1 : requestedImageCountForModel(effectiveModel, imageCount);
       const requestedReferenceLimit = imageReferenceInputLimitForCount(effectiveModel, requestedCount);
       if (usesReferenceImages(effectiveImageMode) && referenceImages.length > requestedReferenceLimit) {
@@ -5694,6 +5741,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
       setSelectedConversationId(conversationId);
       clearComposerInputs();
 
+      if (effectiveImageMode !== "chat") queuedImageCatalogPermits.current.set(turnId, canSubmitImageModel);
       await persistConversation(baseConversation);
       void runConversationQueue(conversationId);
 
@@ -5865,10 +5913,11 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
                     <label className="flex flex-col gap-2 text-sm font-medium text-stone-700">
                       模型
                       <Select
-                        value={editingTurnDraft.model}
+                        value={editingTurnDraft.mode === "chat" || hasMenuOption(imageCreationModelOptions, editingTurnDraft.model) ? editingTurnDraft.model : ""}
+                        disabled={editingTurnDraft.mode !== "chat" && imageCreationModelOptions.length === 0}
                         onValueChange={(value) =>
                           setEditingTurnDraft((current) =>
-                            current && isImageModel(value)
+                            current && (current.mode === "chat" ? isImageModel(value) : canSubmitImageModel(value))
                               ? {
                                   ...current,
                                   model: value,
@@ -5894,7 +5943,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
                         }
                       >
                         <SelectTrigger>
-                          <SelectValue />
+                          <SelectValue placeholder="请选择可用模型" />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectGroup>
@@ -6184,6 +6233,9 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
                   </div>
                 </div>
               </div>
+              {editingTurnDraft.mode !== "chat" && !catalog.models.length ? (
+                <div className="px-6 pb-2"><ImageCatalogStatus catalog={catalog} /></div>
+              ) : null}
               <DialogFooter className="border-t border-stone-100 px-6 py-4">
                 <Button variant="outline" onClick={() => setEditingTurnDraft(null)}>
                   取消
@@ -6191,7 +6243,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
                 <Button variant="outline" onClick={() => void handleSaveEditingTurn(false)} disabled={Boolean(editingDraftSizeSupportMessage)}>
                   保存
                 </Button>
-                <Button onClick={() => void handleSaveEditingTurn(true)} disabled={Boolean(editingDraftSizeSupportMessage)}>
+                <Button onClick={() => void handleSaveEditingTurn(true)} disabled={Boolean(editingDraftSizeSupportMessage) || (editingTurnDraft.mode !== "chat" && !hasMenuOption(imageCreationModelOptions, editingTurnDraft.model))}>
                   {editingTurnDraft.mode === "chat" ? "保存并重新发送" : "保存并重新生成"}
                 </Button>
               </DialogFooter>
@@ -6255,12 +6307,17 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
             }
           >
             <div className={cn("pointer-events-auto mx-auto w-full", isEmbeddedMode ? "max-w-[1280px]" : "max-w-[1120px]")}>
+              {(selectedConversationIsArena ? arenaMode : composerMode) === "image" && !catalog.models.length ? (
+                <div className="mb-1 rounded-xl border bg-background px-3 py-1.5">
+                  <ImageCatalogStatus catalog={catalog} />
+                </div>
+              ) : null}
               {selectedConversationIsArena ? (
                 <ImageArenaComposer
                   mode={arenaMode}
                   prompt={imagePrompt}
                   imageCount={imageCount}
-                  slots={arenaSlots}
+                  slots={arenaMode === "image" && imageCreationModelOptions.length === 0 ? [] : arenaSlots}
                   chatModelOptions={chatModelOptions}
                   imageModelOptions={imageCreationModelOptions}
                   referenceImages={referenceImages}
@@ -6450,6 +6507,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
               <p className="text-xs leading-5 text-stone-500">
                 AI 会判断主体边界，复杂照片效果更稳定；结果可能轻微重绘图片细节。
               </p>
+              <ImageCatalogStatus catalog={catalog} />
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setBackgroundRemovalDraft(null)} disabled={backgroundRemovalSubmitting}>
@@ -6457,7 +6515,7 @@ function ImagePageContent({ session }: { session: NonNullable<ReturnType<typeof 
               </Button>
               <Button
                 onClick={() => void handleSubmitAiBackgroundRemoval()}
-                disabled={backgroundRemovalSubmitting}
+                disabled={backgroundRemovalSubmitting || !effectiveImageModel}
               >
                 {backgroundRemovalSubmitting ? <LoaderCircle className="size-4 animate-spin" /> : null}
                 AI 抠图
@@ -6502,5 +6560,5 @@ export default function ImagePage() {
     );
   }
 
-  return <ImagePageContent session={session} />;
+  return <ImagePageContent key={JSON.stringify([session.provider, session.role, session.subjectId])} session={session} />;
 }

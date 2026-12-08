@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { DESIGNS, SLOTS, DEFAULT_CROP, cropGeometry, parseDraft, activeStatus, canGenerateDesign, taskImageOutcome, copyWithoutActiveTaskIDs, shouldApplyTaskStatus } from "./core";
-import { promoModelParameters, promoSafetyArea } from "./model-parameters";
+import { availableImageModels, type CanvasModelOption } from "@/lib/api";
+import { promoModelParameters, promoReferenceModels, promoSafetyArea } from "./model-parameters";
 import { buildZipBlob } from "../zip";
+
+const imageCatalog: CanvasModelOption[] = [
+  { id: "gpt-image-2", name: "Disabled", kind: "image", enabled: false },
+  { id: "gpt-image-2-official", name: "Images in chat group", kind: "image", group_modes: ["chat"] },
+  { id: "gemini-3-pro-image-preview", name: "Image capability", kind: "image", capabilities: ["image"] },
+  { id: "auto", name: "Advertised auto", kind: "image" },
+];
+assert.deepEqual(promoReferenceModels(availableImageModels(imageCatalog)).map(({ id }) => id), ["gemini-3-pro-image-preview"]);
+assert.deepEqual(promoReferenceModels(availableImageModels([])), []);
 
 assert.equal(DESIGNS.length, 9);
 assert.equal(SLOTS.length, 16);

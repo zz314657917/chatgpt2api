@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import {
+  availableImageModels,
   IMAGE_CREATION_MODEL_OPTIONS,
   IMAGE_MODEL_ROUTE_DETAILS,
   estimateImageBillingUnits,
@@ -14,6 +15,16 @@ import {
   isImageTaskModel,
 } from "@/lib/api";
 import { cleanModelDisplayName, displayModelLabel } from "@/lib/model-display";
+
+assert.deepEqual(availableImageModels([]), []);
+assert.deepEqual(availableImageModels([
+  { id: "disabled-image", name: "", kind: "image", enabled: false },
+  { id: "chat-only", name: "", kind: "both", capabilities: ["chat"] },
+  { id: "custom", name: "", kind: "image", group_modes: ["chat"] },
+  { id: "custom", name: "", kind: "image", group_modes: ["image"] },
+  { id: "custom", name: "", kind: "image", group_modes: ["image"] },
+  { id: "auto", name: "", kind: "both", capabilities: ["chat", "image"] },
+]).map((item) => item.id), ["custom", "auto"]);
 
 const geminiFlash = IMAGE_CREATION_MODEL_OPTIONS.find((option) => option.value === "gemini-3.1-flash-image-preview");
 const geminiFlashOfficial = IMAGE_CREATION_MODEL_OPTIONS.find((option) => option.value === "gemini-3.1-flash-image-preview-official");

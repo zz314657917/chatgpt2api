@@ -20,6 +20,7 @@ import {
   WandSparkles,
 } from "lucide-react";
 
+import { ImageCatalogStatus } from "@/components/image-catalog-status";
 import { ManagedImageAssetDock } from "@/components/managed-image-asset-dock";
 import { MobileBottomDrawer } from "@/components/mobile-bottom-drawer";
 import { useMobileNav } from "@/components/mobile-nav-context";
@@ -186,6 +187,11 @@ export default function CanvasPage() {
             onDeletePromptSplitBatch={canvas.deletePromptSplitBatchNodes}
           />
 
+          {canvas.catalog.loading || canvas.catalog.error || !canvas.catalog.models.length ? (
+            <div className="absolute left-3 right-3 top-16 z-40 w-fit max-w-[calc(100%-1.5rem)] rounded-lg border border-border bg-background px-3 py-2 shadow-sm lg:left-6 lg:top-20">
+              <ImageCatalogStatus catalog={canvas.catalog} />
+            </div>
+          ) : null}
           <SmartCanvasBoard
             canvas={canvas.canvas}
             viewport={canvas.viewport}

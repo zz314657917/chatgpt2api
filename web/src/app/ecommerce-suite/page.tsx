@@ -65,20 +65,16 @@ import {
   canvasModelHasCapability,
   CHAT_MODEL_OPTIONS,
   DEFAULT_CHAT_MODEL,
-  DEFAULT_IMAGE_MODEL,
-  IMAGE_CREATION_MODEL_OPTIONS,
   createChatCompletionTask,
   createImageGenerationTask,
   createManagedImageCollection,
   createManagedTextAsset,
   createImageEditTaskFromReferenceIds,
   fetchCreationTasks,
-  fetchCanvasModels,
   fetchManagedImages,
   fetchTeamWorkspace,
   imageReferenceInputLimit,
   isHiddenImageModelOption,
-  isImageCreationModel,
   isGrokImagineImageModel,
   isOfficialImageModel,
   uploadCreationTaskReferenceImage,
@@ -90,6 +86,7 @@ import {
   type TeamSummary,
 } from "@/lib/api";
 import { fetchAuthenticatedImageBlob } from "@/lib/authenticated-image";
+import { ImageCatalogStatus } from "@/components/image-catalog-status";
 import { ImageModelSettingsButton } from "@/components/image-model-settings-button";
 import { imageExtension, downloadImageFile } from "@/lib/image-download";
 import { getManagedImagePreviewUrlFromPath, getManagedImageUrlFromPath } from "@/lib/image-path";
@@ -120,6 +117,7 @@ import {
   type ProStudioState,
 } from "@/lib/pro-studio";
 import { useAuthGuard } from "@/lib/use-auth-guard";
+import { useImageModelCatalog } from "@/lib/use-image-model-catalog";
 import { cn } from "@/lib/utils";
 import {
   COMMERCE_SUITE_PROJECTS_CHANGED_EVENT,
@@ -256,21 +254,14 @@ function ecommerceModelOption(model: CanvasModelOption): ModelOption {
   return { value: model.id, label: displayModelLabel(model.id, model.name || model.id) };
 }
 
-function ecommerceModelsByCapability(models: CanvasModelOption[], capability: "chat" | "image") {
+function ecommerceChatModels(models: CanvasModelOption[]) {
   return models
     .filter((model) => model.enabled !== false)
     .filter((model) => {
       if (Array.isArray(model.group_modes) && model.group_modes.length > 0) {
-        return model.group_modes.includes(capability);
+        return model.group_modes.includes("chat");
       }
-      const hasRequestedCapability =
-        canvasModelHasCapability(model, capability) ||
-        (capability === "chat" && (model.kind === "text" || model.kind === "both")) ||
-        (capability === "image" && (model.kind === "image" || model.kind === "both"));
-      if (!hasRequestedCapability) {
-        return false;
-      }
-      return capability !== "image" || isImageCreationModel(model.id);
+      return canvasModelHasCapability(model, "chat") || model.kind === "text" || model.kind === "both";
     })
     .map(ecommerceModelOption);
 }
@@ -1033,12 +1024,11 @@ async function buildSummaryBlob(project: CommerceSuiteProject) {
   });
 }
 
-function mergeModelOptions(
+function mergeChatModelOptions(
   remoteOptions: readonly ModelOption[],
   localOptions: readonly ModelOption[],
   selected: ImageModel,
   preferRemoteOnly = false,
-  canKeepSelectedModel: (model: ImageModel) => boolean = () => true,
 ) {
   const seen = new Set<string>();
   const merged: ModelOption[] = [];
@@ -1050,14 +1040,15 @@ function mergeModelOptions(
     seen.add(option.value);
     merged.push({ ...option, label: displayModelLabel(option.value, option.label) });
   }
-  if (!(preferRemoteOnly && remoteOptions.length > 0) && selected && !seen.has(selected) && !isHiddenImageModelOption(selected) && canKeepSelectedModel(selected)) {
+  if (!(preferRemoteOnly && remoteOptions.length > 0) && selected && !seen.has(selected) && !isHiddenImageModelOption(selected)) {
     merged.unshift({ value: selected, label: displayModelLabel(selected) });
   }
   return merged;
 }
 
 export default function EcommerceSuitePage() {
-  const { isCheckingAuth } = useAuthGuard(undefined, "/ecommerce-suite");
+  const { isCheckingAuth, session } = useAuthGuard(undefined, "/ecommerce-suite");
+  const catalog = useImageModelCatalog(session);
   const appMeta = useAppMeta();
   const { clearPanel, closeDrawer, setPanel } = useMobileNav();
   const [projects, setProjects] = useState<CommerceSuiteProject[]>([]);
@@ -1085,7 +1076,6 @@ export default function EcommerceSuitePage() {
   const [activeTeam, setActiveTeam] = useState<TeamSummary | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [selectedResultKey, setSelectedResultKey] = useState("");
-  const [remoteCanvasModels, setRemoteCanvasModels] = useState<CanvasModelOption[]>([]);
   const [leftRailCollapsed, setLeftRailCollapsed] = useState(() => {
     if (typeof window === "undefined") {
       return false;
@@ -1102,24 +1092,23 @@ export default function EcommerceSuitePage() {
   );
   const selectedProjectRef = useRef<CommerceSuiteProject | null>(selectedProject);
   const chatModelOptions = useMemo(
-    () => mergeModelOptions(
-      ecommerceModelsByCapability(remoteCanvasModels, "chat"),
+    () => mergeChatModelOptions(
+      ecommerceChatModels(catalog.items),
       CHAT_MODEL_OPTIONS,
       selectedProject?.chatModel || DEFAULT_CHAT_MODEL,
       appMeta.luoye_independent_mode,
     ),
-    [appMeta.luoye_independent_mode, remoteCanvasModels, selectedProject?.chatModel],
+    [appMeta.luoye_independent_mode, catalog.items, selectedProject?.chatModel],
   );
-  const imageModelOptions = useMemo(
-    () => mergeModelOptions(
-      ecommerceModelsByCapability(remoteCanvasModels, "image"),
-      IMAGE_CREATION_MODEL_OPTIONS,
-      selectedProject?.imageModel || DEFAULT_IMAGE_MODEL,
-      false,
-      isImageCreationModel,
-    ),
-    [remoteCanvasModels, selectedProject?.imageModel],
-  );
+  const imageModelOptions = catalog.models.map(ecommerceModelOption);
+  const professionalAvailable = catalog.models.some((model) => model.id === OFFICIAL_IMAGE_MODEL);
+  const selectedImageModel = selectedProject?.professionalMode ? OFFICIAL_IMAGE_MODEL : selectedProject?.imageModel;
+  const imageModelAvailable = catalog.models.some((model) => model.id === selectedImageModel);
+  const requireImageModel = (project: CommerceSuiteProject) => {
+    if (!catalog.permits(project.professionalMode ? OFFICIAL_IMAGE_MODEL : project.imageModel)) {
+      throw new Error(project.professionalMode ? "生产模式需要当前目录提供官方图片模型" : "请重新选择可用的图片模型");
+    }
+  };
   const selectedProjectImageReferenceLimit = imageReferenceInputLimit(
     selectedProject?.professionalMode ? OFFICIAL_IMAGE_MODEL : selectedProject?.imageModel,
   );
@@ -1142,26 +1131,6 @@ export default function EcommerceSuitePage() {
   useEffect(() => {
     selectedProjectRef.current = selectedProject;
   }, [selectedProject]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const loadModelCatalog = async () => {
-      try {
-        const models = await fetchCanvasModels();
-        if (!cancelled) {
-          setRemoteCanvasModels(models);
-        }
-      } catch {
-        if (!cancelled) {
-          setRemoteCanvasModels([]);
-        }
-      }
-    };
-    void loadModelCatalog();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (!selectedProjectId || selectedProjectReferenceCount <= selectedProjectImageReferenceLimit) {
@@ -1267,13 +1236,6 @@ export default function EcommerceSuitePage() {
     }
     updateSelectedProject({ chatModel: chatModelOptions[0].value });
   }, [chatModelOptions, selectedProject, updateSelectedProject]);
-
-  useEffect(() => {
-    if (!selectedProject || imageModelOptions.length === 0 || imageModelOptions.some((option) => option.value === selectedProject.imageModel)) {
-      return;
-    }
-    updateSelectedProject({ imageModel: imageModelOptions[0].value });
-  }, [imageModelOptions, selectedProject, updateSelectedProject]);
 
   const createProject = useCallback(async () => {
     const project = createCommerceSuiteProject();
@@ -1729,6 +1691,12 @@ export default function EcommerceSuitePage() {
   const submitGenerationTasks = async (templateIds: string[], options: { retrySeed?: CommerceSuiteResult } = {}) => {
     const project = selectedProjectRef.current;
     if (!project || generating) return;
+    try {
+      requireImageModel(project);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "图片模型不可用");
+      return;
+    }
     if (!hasGenerationInput(project)) {
       toast.error("请先填写商品标题/文案，或上传产品图/参考图");
       return;
@@ -1745,7 +1713,9 @@ export default function EcommerceSuitePage() {
     setGenerating(true);
     try {
       const referenceIds = await ensureReferenceUploads(project);
-      const latest = selectedProjectRef.current || project;
+      const latest = selectedProjectRef.current;
+      if (!latest || latest.id !== project.id) throw new Error("项目已切换，未提交生成");
+      requireImageModel(latest);
       const publicImageUrls = commercePublicReferenceImageUrls(latest.referenceImages);
       const proStudioEnabled = latest.professionalMode === true;
       const retrySeed = options.retrySeed;
@@ -1803,7 +1773,8 @@ export default function EcommerceSuitePage() {
         summaryImage: undefined,
       });
       const submitted = await Promise.allSettled(
-        placeholders.map((placeholder) => {
+        placeholders.map(async (placeholder) => {
+          requireImageModel(pendingProject);
           const hasReferenceImages = referenceIds.length > 0;
           if (proStudioEnabled) {
             const placeholderIntent = String(placeholder.intent || "");
@@ -2164,6 +2135,12 @@ export default function EcommerceSuitePage() {
     if (!project || deliveryAction || generating) {
       return;
     }
+    try {
+      requireImageModel(project);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "图片模型不可用");
+      return;
+    }
     const layout = normalizeSummaryLayoutForCanvas(project.summaryLayout);
     const successfulResults = orderedSummaryResults(
       project.results.filter((result) => result.status === "success" && !isSummaryCompositeResult(result) && commerceSuiteResultImageSource(result)),
@@ -2252,6 +2229,7 @@ export default function EcommerceSuitePage() {
         summary_layout: layout,
         source_result_count: selectedResults.length,
       };
+      requireImageModel(project);
       const task = await createImageEditTaskFromReferenceIds(
         taskId,
         referenceIds,
@@ -2889,25 +2867,27 @@ export default function EcommerceSuitePage() {
                   </label>
                   <label className="grid gap-1.5">
                     <span className="text-xs font-medium text-muted-foreground">图片模型</span>
-                    <Select value={selectedProject.professionalMode ? OFFICIAL_IMAGE_MODEL : selectedProject.imageModel} onValueChange={(value) => updateSelectedProject({ imageModel: value })} disabled={selectedProject.professionalMode}>
+                    <Select value={imageModelAvailable ? selectedImageModel : ""} onValueChange={(value) => {
+                      if (catalog.permits(value)) updateSelectedProject({ imageModel: value });
+                    }} disabled={selectedProject.professionalMode || imageModelOptions.length === 0}>
                       <SelectTrigger className="h-10 rounded-xl">
-                        <SelectValue />
+                        <SelectValue placeholder="请选择图片模型" />
                       </SelectTrigger>
                       <SelectContent>
-                        {selectedProject.professionalMode
-                          ? (
-                              <SelectItem value={OFFICIAL_IMAGE_MODEL} textValue={OFFICIAL_IMAGE_MODEL}>
-                                <ModelProviderOptionLabel model={OFFICIAL_IMAGE_MODEL} label={OFFICIAL_IMAGE_MODEL} />
-                              </SelectItem>
-                            )
-                          : imageModelOptions.map((option) => (
-                              <SelectItem key={option.value} value={option.value} textValue={displayModelLabel(option.value, option.label)}>
-                                <ModelProviderOptionLabel model={option.value} label={option.label} />
-                              </SelectItem>
-                            ))}
+                        {imageModelOptions
+                          .filter((option) => !selectedProject.professionalMode || option.value === OFFICIAL_IMAGE_MODEL)
+                          .map((option) => (
+                            <SelectItem key={option.value} value={option.value} textValue={displayModelLabel(option.value, option.label)}>
+                              <ModelProviderOptionLabel model={option.value} label={option.label} />
+                            </SelectItem>
+                          ))}
                       </SelectContent>
                     </Select>
                   </label>
+                  <ImageCatalogStatus catalog={catalog} />
+                  {!catalog.loading && !catalog.error && !imageModelAvailable && !selectedProject.professionalMode && imageModelOptions.length > 0 ? (
+                    <p className="text-xs text-destructive">保存的图片模型 {selectedProject.imageModel} 不可用，请重新选择。</p>
+                  ) : null}
                   {!selectedProject.professionalMode && imageModelHasSettings(selectedProject.imageModel) ? (
                     <div className="grid gap-1.5">
                       <span className="text-xs font-medium text-muted-foreground">模型</span>
@@ -2977,7 +2957,7 @@ export default function EcommerceSuitePage() {
                       <Input aria-label="2.5 压缩率" type="number" min={0} max={100} value={selectedProject.outputCompression ?? 100} onChange={(event) => updateSelectedProject({ outputCompression: Number(event.target.value) })} />
                     </label> : null}
                   </> : null}
-                  <ProStudioPanel
+                  {professionalAvailable ? <ProStudioPanel
                     scope="ecommerce"
                     state={{ ...selectedProject.proStudioState, enabled: selectedProject.professionalMode }}
                     onChange={(next) => updateSelectedProject({
@@ -2989,7 +2969,15 @@ export default function EcommerceSuitePage() {
                     selectTriggerClassName="h-8 min-w-0 flex-1 justify-end gap-1 border-0 bg-transparent px-0 py-0 text-right text-xs font-bold shadow-none focus-visible:ring-0 [&_svg]:size-4 [&_svg]:opacity-60 [&>span]:flex-none"
                     inputClassName="h-8 min-w-0 border-0 bg-transparent px-0 text-right text-xs font-bold shadow-none focus-visible:ring-0 disabled:cursor-not-allowed"
                     labelClassName="text-[11px] font-bold text-muted-foreground"
-                  />
+                  /> : (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1 dark:border-slate-700 dark:bg-slate-950/35">
+                        <Button type="button" size="sm" variant={selectedProject.professionalMode ? "ghost" : "default"} className="h-8 rounded-lg text-xs font-black" onClick={() => updateSelectedProject({ professionalMode: false })}>普通模式</Button>
+                        <Button type="button" size="sm" variant={selectedProject.professionalMode ? "default" : "ghost"} className="h-8 rounded-lg text-xs font-black" disabled><WandSparkles className="size-3.5" />生产模式</Button>
+                      </div>
+                      {!catalog.loading && !catalog.error ? <p className="text-xs text-muted-foreground">生产模式需要 {OFFICIAL_IMAGE_MODEL}，当前目录未提供。{selectedProject.professionalMode ? "可切换到普通模式继续编辑。" : ""}</p> : null}
+                    </div>
+                  )}
                 </div>
               </Card>
 
@@ -3189,7 +3177,7 @@ export default function EcommerceSuitePage() {
                     </div>
                   ))}
                 </div>
-                <Button className="h-10 rounded-xl" onClick={() => void submitGenerationTasks(selectedProject.selectedTemplates)} disabled={generating || selectedProject.selectedTemplates.length === 0}>
+                <Button className="h-10 rounded-xl" onClick={() => void submitGenerationTasks(selectedProject.selectedTemplates)} disabled={!imageModelAvailable || generating || selectedProject.selectedTemplates.length === 0}>
                   {generating ? <LoaderCircle className="size-4 animate-spin" /> : <WandSparkles className="size-4" />}
                   {selectedProject.professionalMode ? "生成生产素材" : "生成选中的图片"}
                 </Button>
@@ -3388,7 +3376,7 @@ export default function EcommerceSuitePage() {
                             size="sm"
                             className="h-9 rounded-xl"
                             onClick={() => void retryTemplate(selectedGalleryResult)}
-                            disabled={isActiveTask(selectedGalleryResult.status) || generating}
+                            disabled={!imageModelAvailable || isActiveTask(selectedGalleryResult.status) || generating}
                           >
                             <RotateCcw className="size-3.5" />
                             重试
@@ -3564,7 +3552,7 @@ export default function EcommerceSuitePage() {
                       <Button
                         className="h-9 rounded-xl"
                         onClick={() => void submitSummaryCompositeTask()}
-                        disabled={deliveryAction !== "" || generating || summaryLayoutResults.length === 0}
+                        disabled={!imageModelAvailable || deliveryAction !== "" || generating || summaryLayoutResults.length === 0}
                       >
                         {deliveryAction === "composite" ? <LoaderCircle className="size-4 animate-spin" /> : <WandSparkles className="size-4" />}
                         生成 AI 合成图

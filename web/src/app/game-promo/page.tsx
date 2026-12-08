@@ -5,9 +5,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { AuthenticatedImage } from "@/components/authenticated-image";
 import { ImageModelSettingsButton } from "@/components/image-model-settings-button";
+import { ImageCatalogStatus } from "@/components/image-catalog-status";
 import { useAuthGuard } from "@/lib/use-auth-guard";
-import { fetchCanvasModels, fetchManagedImages, fetchManagedImageDetail, imageReferenceInputLimitForCount, canvasModelHasCapability, isImageCreationModel, cancelCreationTask, type CanvasModelOption, type ManagedImageSummary } from "@/lib/api";
-import { IMAGE_ARENA_MODEL_IDS } from "@/lib/image-arena/image-arena-model-capabilities";
+import { fetchManagedImages, fetchManagedImageDetail, imageReferenceInputLimitForCount, canvasModelHasCapability, cancelCreationTask, type ManagedImageSummary } from "@/lib/api";
+import { useImageModelCatalog } from "@/lib/use-image-model-catalog";
+import { promoReferenceModels } from "@/lib/game-promo/model-parameters";
 import { fetchAuthenticatedImageBlob } from "@/lib/authenticated-image";
 import { DEFAULT_CROP, DESIGNS, SLOTS, activeStatus, canApproveHero, parseDraft, safeName } from "@/lib/game-promo/core";
 import { downloadPromoBlob, exportPromoCrop, fileDataURL } from "@/lib/game-promo/export";
@@ -22,11 +24,18 @@ import { ApplicationPanel } from "./application-panel";
 const statusLabels: Record<string, string> = { submitting: "正在提交", queued: "排队中", running: "生成中", success: "已完成", error: "失败", cancelled: "已取消" };
 export default function GamePromoPage() {
   const { session, isCheckingAuth } = useAuthGuard(undefined, "/image");
+  const catalog = useImageModelCatalog(session);
+  const imageModels = promoReferenceModels(catalog.models);
+  const permitsImageModel = (id: string) => catalog.permits(id) && imageModels.some((model) => model.id === id);
+  const imagePermitRef = useRef(permitsImageModel);
+  imagePermitRef.current = permitsImageModel;
+  const captureImagePermit = useCallback(() => imagePermitRef.current, []);
+  const chatModels = catalog.items.filter((m) => m.enabled !== false &&
+    (m.group_modes?.length ? m.group_modes.includes("chat") : canvasModelHasCapability(m, "chat") || m.kind === "both"));
   const [scope, setScope] = useState("");
   const scopeRef = useRef("");
   const [projects, setProjects] = useState<PromoProject[]>([]);
   const [selected, setSelected] = useState("");
-  const [models, setModels] = useState<CanvasModelOption[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [library, setLibrary] = useState<ManagedImageSummary[] | null>(null);
@@ -60,10 +69,9 @@ export default function GamePromoPage() {
       }
       if (live) { setProjects(next); setSelected(next[0]?.id || ""); }
     }).catch((e) => live && setError(String(e)));
-    void fetchCanvasModels().then((next) => live && setModels(next)).catch((e) => live && setError(String(e)));
     return () => { live = false; scopeRef.current = ""; };
   }, [session?.subjectId, session?.provider, session?.role]);
-  useEffect(() => scope ? startPromoPolling(scope, () => refresh(scope), setError) : undefined, [scope, refresh]);
+  useEffect(() => scope ? startPromoPolling(scope, captureImagePermit, () => refresh(scope), setError) : undefined, [scope, captureImagePermit, refresh]);
   async function run(operation: () => Promise<unknown>, blocking = false) {
     const owner = scope;
     setError(""); if (blocking) setBusy(true);
@@ -78,9 +86,6 @@ export default function GamePromoPage() {
     setProjects((items) => items.map((p) => p.id === id ? apply(p) : p));
     void run(() => updatePromoProject(scope, id, apply));
   }
-  const available = (kind: "chat" | "image") => models.filter((m) => m.enabled !== false &&
-    (m.group_modes?.length ? m.group_modes.includes(kind) : canvasModelHasCapability(m, kind) || m.kind === kind || m.kind === "both") &&
-    (kind !== "image" || isImageCreationModel(m.id) && (IMAGE_ARENA_MODEL_IDS as readonly string[]).includes(m.id)));
   async function addReferences(files: File[], owner: string, id: string) {
     if (files.some((f) => !/^image\/(png|jpeg|webp)$/.test(f.type))) throw new Error("仅支持 PNG、JPEG、WebP 图片");
     const references = await Promise.all(files.map(async (file) => ({ id: promoID(), name: file.name, source: await fileDataURL(file), purpose: "场景 / 风格 / 布局 / Logo（请填写用途）" })));
@@ -135,6 +140,8 @@ export default function GamePromoPage() {
   };
   if (isCheckingAuth || !scope || !project) return <div className="p-6">{error || "正在加载游戏推广项目…"}</div>;
   const activeBatch = activePromoBatch(project);
+  const chatAvailable = chatModels.some((m) => m.id === project.chatModel);
+  const imageAvailable = imageModels.some((m) => m.id === project.imageModel);
   const batch = project.batches?.at(-1);
   const batchProgress = batch ? promoBatchProgress(project, batch) : undefined;
   const batchLabels = { running: "生成中", "awaiting-hero": "等待确认本批主图", completed: "已完成", failed: "已结束，存在失败", stopped: "已停止" };
@@ -169,10 +176,15 @@ export default function GamePromoPage() {
         <label className="block space-y-1 text-sm">游戏名称<Input value={project.title} onChange={(e) => change((p) => ({ ...p, title: e.target.value }), true)} /></label>
         <label className="block space-y-1 text-sm">游戏介绍与卖点<Textarea value={project.facts} placeholder="介绍玩法、角色、平台和已确认的游戏特色…" onChange={(e) => change((p) => ({ ...p, facts: e.target.value }), true)} /></label>
         <label className="block space-y-1 text-sm">活动信息<Textarea value={project.activity} placeholder="填写已确认的活动、时间和奖励；没有可留空" onChange={(e) => change((p) => ({ ...p, activity: e.target.value }), true)} /></label>
-        <label className="block space-y-1 text-sm">文案模型<select className="w-full rounded border bg-background p-2" value={project.chatModel} onChange={(e) => change((p) => ({ ...p, chatModel: e.target.value }))}>{!available("chat").some((m) => m.id === project.chatModel) ? <option value={project.chatModel} disabled>请选择可用模型（{project.chatModel} 不可用）</option> : null}{available("chat").map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}</select></label>
-        <label className="block space-y-1 text-sm">支持参考图的图片模型<select className="w-full rounded border bg-background p-2" value={project.imageModel} onChange={(e) => change((p) => ({ ...p, imageModel: e.target.value }))}>{!available("image").some((m) => m.id === project.imageModel) ? <option value={project.imageModel} disabled>请选择可用模型（{project.imageModel} 不可用）</option> : null}{available("image").map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}</select></label>
-        {!available("chat").some((m) => m.id === project.chatModel) ? <p className="text-xs text-destructive">当前文案模型 {project.chatModel} 不在可用目录中，请选择可用文案模型；没有可用模型时可手动填写文案。</p> : null}
-        {!available("image").some((m) => m.id === project.imageModel) ? <p className="text-xs text-destructive">当前图片模型 {project.imageModel} 不在可用目录中，请选择支持参考图的模型；没有可用模型时不能提交生图。</p> : null}
+        <label className="block space-y-1 text-sm">文案模型<select className="w-full rounded border bg-background p-2" value={project.chatModel} onChange={(e) => change((p) => ({ ...p, chatModel: e.target.value }))}>{!chatAvailable ? <option value={project.chatModel} disabled>请选择可用模型（{project.chatModel} 不可用）</option> : null}{chatModels.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}</select></label>
+        <label className="block space-y-1 text-sm">支持参考图的图片模型<select className="w-full rounded border bg-background p-2" value={imageAvailable ? project.imageModel : ""} disabled={imageModels.length === 0} onChange={(e) => {
+          const id = e.target.value;
+          if (permitsImageModel(id)) change((p) => ({ ...p, imageModel: id }));
+        }}>{!imageAvailable ? <option value="" disabled>请选择图片模型</option> : null}{imageModels.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}</select></label>
+        <ImageCatalogStatus catalog={{ ...catalog, models: imageModels }} emptyText="当前没有可用且支持参考图的图片模型。" />
+        {!chatAvailable ? <p className="text-xs text-destructive">当前文案模型 {project.chatModel} 不在可用目录中，请选择可用文案模型；没有可用模型时可手动填写文案。</p> : null}
+        {!catalog.loading && !catalog.error && !imageAvailable && imageModels.length > 0 ? <p className="text-xs text-destructive">保存的图片模型 {project.imageModel} 不可用，请重新选择。</p> : null}
+        {!catalog.loading && !catalog.error && activeBatch && !imageModels.some((m) => m.id === activeBatch.inputs.imageModel) ? <p className="text-xs text-destructive">本批次的图片模型已不可用，请停止批次并选择可用模型。</p> : null}
         <ImageModelSettingsButton model={project.imageModel} value={project.settings} onChange={(settings) => change((p) => ({ ...p, settings }))} />
         <p className="text-xs text-muted-foreground">最多 {imageReferenceInputLimitForCount(project.imageModel, 1) - 1} 张参考图，另预留一张已确认主图。生成使用模型画幅，最终按槽位裁剪。</p>
         <h3 className="font-semibold">参考图与用途</h3>
@@ -188,7 +200,7 @@ export default function GamePromoPage() {
         </aside>
       </div>
       <section className="min-w-0 space-y-4">
-        <div className="space-y-3 rounded-xl border p-4"><h2 className="font-semibold">推广文案</h2><Button disabled={busy || Boolean(activeBatch) || promoProjectWorking(project) || !project.facts.trim() || !available("chat").some((m) => m.id === project.chatModel)} onClick={() => void run(() => submitPromoTask(scope, project.id), true)}>{activeStatus(project.copyTask?.status) ? "文案生成中…" : "AI 生成宣传文案"}</Button>
+        <div className="space-y-3 rounded-xl border p-4"><h2 className="font-semibold">推广文案</h2><Button disabled={busy || Boolean(activeBatch) || promoProjectWorking(project) || !project.facts.trim() || !chatAvailable} onClick={() => void run(() => submitPromoTask(scope, project.id, permitsImageModel), true)}>{activeStatus(project.copyTask?.status) ? "文案生成中…" : "AI 生成宣传文案"}</Button>
           {project.copyTask?.error ? <p className="text-sm text-destructive">{project.copyTask.error}</p> : null}
           {activeStatus(project.copyTask?.status) && project.copyTask?.taskId ? <Button size="sm" variant="outline" onClick={() => void run(() => cancelCreationTask(project.copyTask!.taskId!))}>取消文案任务</Button> : null}
           {(project.copyHistory?.length || project.copyTask?.textResponse) ? <details className="rounded border p-2 text-xs"><summary className="cursor-pointer">文案历史与原始返回</summary>{[...(project.copyHistory || []), ...(project.copyTask ? [project.copyTask] : [])].map((v, i) => <div key={v.id} className="mt-2 space-y-1 border-t pt-2"><p>版本{i + 1} · {statusLabels[v.status]} · {new Date(v.createdAt).toLocaleString()}</p><pre className="max-h-32 overflow-auto whitespace-pre-wrap">{v.textResponse || v.error || "等待返回"}</pre>{v.textResponse ? <Button size="sm" variant="outline" onClick={() => { try { const draft = parseDraft(v.textResponse!); change((p) => ({ ...p, draft }), true); } catch (e) { setError(String(e)); } }}>使用此文案（需重新确认）</Button> : null}</div>)}</details> : null}
@@ -201,8 +213,8 @@ export default function GamePromoPage() {
           <h2 className="font-semibold">批量生成设计</h2>
           <label className="block space-y-1 text-sm">整套修改要求<Textarea aria-label="整套修改要求" value={batchCorrections[project.id] || ""} placeholder="统一调整画风、布局、文字或角色；本批全部目标使用相同要求" onChange={(e) => setBatchCorrections((current) => ({ ...current, [project.id]: e.target.value }))} /></label>
           <div className="flex flex-wrap gap-2">
-            <Button disabled={busy || Boolean(activeBatch) || promoProjectWorking(project) || !project.copyConfirmed || !available("image").some((m) => m.id === project.imageModel)} onClick={() => void run(() => startPromoBatch(scope, project.id, "missing", batchCorrections[project.id] || ""), true)}>生成缺失设计</Button>
-            <Button variant="outline" disabled={busy || Boolean(activeBatch) || promoProjectWorking(project) || !project.copyConfirmed || !available("image").some((m) => m.id === project.imageModel)} onClick={() => void run(() => startPromoBatch(scope, project.id, "regenerate", batchCorrections[project.id] || ""), true)}>按新要求重生成整套</Button>
+            <Button disabled={busy || Boolean(activeBatch) || promoProjectWorking(project) || !project.copyConfirmed || !imageAvailable} onClick={() => void run(() => startPromoBatch(scope, project.id, "missing", batchCorrections[project.id] || "", permitsImageModel), true)}>生成缺失设计</Button>
+            <Button variant="outline" disabled={busy || Boolean(activeBatch) || promoProjectWorking(project) || !project.copyConfirmed || !imageAvailable} onClick={() => void run(() => startPromoBatch(scope, project.id, "regenerate", batchCorrections[project.id] || "", permitsImageModel), true)}>按新要求重生成整套</Button>
             {activeBatch ? <Button variant="outline" onClick={() => void run(() => stopPromoBatch(scope, project.id, activeBatch.id))}>停止后续生成</Button> : null}
           </div>
           <p className="text-xs text-muted-foreground">缺失模式只补未完成设计。整套重生成先生成新主图，明确确认本批主图后自动生成其余八张；所有旧版本保留。停止仅阻止后续提交，已提交任务可在卡片中取消。</p>
@@ -222,7 +234,7 @@ export default function GamePromoPage() {
           })}</details> : null}
         </div>
       </section>
-      <ApplicationPanel key={`${scope}:${project.id}`} project={project} scope={scope} onChange={change} refresh={() => refresh(scope)} chatAvailable={available("chat").some((m) => m.id === project.chatModel)} imageAvailable={available("image").some((m) => m.id === project.imageModel)} previewHost={applicationPreviewHost} />
+      <ApplicationPanel key={`${scope}:${project.id}`} project={project} scope={scope} onChange={change} refresh={() => refresh(scope)} chatAvailable={chatAvailable} imageAvailable={imageAvailable} permitsImageModel={permitsImageModel} previewHost={applicationPreviewHost} />
     </section>
     <section aria-label="游戏推广预览" className="hide-scrollbar min-h-0 space-y-4 overflow-y-auto p-3 sm:p-5 max-xl:flex-none max-xl:min-h-max max-xl:overflow-visible">
         <div className="grid min-w-0 gap-3 @min-[1060px]:grid-cols-2">{DESIGNS.map((design) => {
@@ -233,7 +245,7 @@ export default function GamePromoPage() {
             {version?.error ? <p className="text-xs text-destructive">{version.error}</p> : null}
             <select aria-label={`${design.name}历史版本`} className="w-full rounded border bg-background p-2 text-xs" value={project.selected[design.id] || ""} onChange={(e) => change((p) => ({ ...p, selected: { ...p.selected, [design.id]: e.target.value }, heroApproved: design.id === "hero" ? undefined : p.heroApproved }))}><option value="" disabled>历史版本</option>{(project.versions[design.id] || []).map((v, i) => <option key={v.id} value={v.id}>v{i + 1} · {statusLabels[v.status]} · {new Date(v.createdAt).toLocaleString()}</option>)}</select>
             <Input aria-label={`${design.name}修正要求`} placeholder="修改要求" value={corrections[design.id] || ""} onChange={(e) => setCorrections((current) => ({ ...current, [design.id]: e.target.value }))} />
-            <div className="flex flex-wrap gap-1.5"><Button size="sm" disabled={busy || Boolean(activeBatch) || promoProjectWorking(project) || !project.copyConfirmed || design.id !== "hero" && !project.heroApproved || !available("image").some((m) => m.id === project.imageModel)} onClick={() => void run(() => submitPromoTask(scope, project.id, design.id, corrections[design.id]), true)}>{version ? "重生成" : design.id === "hero" ? "生成主图" : "生成"}</Button>
+            <div className="flex flex-wrap gap-1.5"><Button size="sm" disabled={busy || Boolean(activeBatch) || promoProjectWorking(project) || !project.copyConfirmed || design.id !== "hero" && !project.heroApproved || !imageAvailable} onClick={() => void run(() => submitPromoTask(scope, project.id, permitsImageModel, design.id, corrections[design.id]), true)}>{version ? "重生成" : design.id === "hero" ? "生成主图" : "生成"}</Button>
               {design.id === "hero" ? <Button size="sm" variant="outline" disabled={!project.copyConfirmed || !canApproveHero(version) || Boolean(activeBatch && activeBatch.heroVersionID !== version?.id)} onClick={() => change((p) => ({ ...p, heroApproved: version!.id }))}>{project.heroApproved === version?.id && version ? "已确认" : "确认主图"}</Button> : null}
               {working ? <Button size="sm" variant="outline" onClick={() => void run(async () => { const active = project.versions[design.id].find((v) => activeStatus(v.status)); if (active?.taskId) await cancelCreationTask(active.taskId); })}>取消</Button> : null}
               <label className="cursor-pointer rounded border px-2 py-1 text-xs">换图<input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => {

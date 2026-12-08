@@ -468,7 +468,7 @@ export function ImageComposer({
     () => referenceImages.map((image, index) => ({ id: `${image.name}-${index}`, src: image.dataUrl })),
     [referenceImages],
   );
-  const imageModelLabel = imageModelOptions.find((option) => option.value === imageModel)?.label || imageModel;
+  const imageModelLabel = imageModelOptions.find((option) => option.value === imageModel)?.label || "暂无可用模型";
   const imageModelRoute = IMAGE_MODEL_ROUTE_DETAILS[imageModel];
   const midjourneyImageModel = imageModel === MIDJOURNEY_IMAGE_MODEL;
   const grokImageModel = isGrokImagineImageModel(imageModel);
@@ -598,7 +598,7 @@ export function ImageComposer({
             : "当前链路不支持手动宽高"
           : "宽高需要填写正整数"
         : "不指定画幅或尺寸";
-  const submitDisabled = !prompt.trim() || billingBlocked || sizeSupportWarning;
+  const submitDisabled = !prompt.trim() || billingBlocked || sizeSupportWarning || (composerMode === "image" && !imageModel);
   const submitTitle = billingBlocked ? "用户余额或配额不足" : sizeSupportWarning ? sizeSupportMessage : submitLabel;
   const mentionAssetItems = useMemo(() => mentionAssets.slice(0, 18), [mentionAssets]);
   const promptTextareaStyle: CSSProperties = isMobilePromptLayout
@@ -1059,6 +1059,7 @@ export function ImageComposer({
                       setIsAspectRatioMenuOpen(false);
                       setIsResolutionMenuOpen(false);
                     }}
+                    disabled={!imageModelOptions.length}
                     aria-expanded={isModelMenuOpen}
                     aria-label={`选择模型，当前 ${imageModelLabel}`}
                     title={`模型：${imageModelLabel}`}
@@ -1071,7 +1072,7 @@ export function ImageComposer({
                     </span>
                     <ChevronDown className={cn("hidden size-4 shrink-0 opacity-60 transition sm:block", isModelMenuOpen && "rotate-180")} />
                   </button>
-                  {isModelMenuOpen ? (
+                  {isModelMenuOpen && imageModelOptions.length > 0 ? (
                     <div className="absolute bottom-[calc(100%+0.5rem)] left-0 z-[80] max-h-[45dvh] w-[min(14rem,calc(100vw-2rem))] overflow-y-auto rounded-[20px] border border-[#e5e7eb] bg-white p-1.5 shadow-[0_24px_80px_-32px_rgba(15,23,42,0.35)] dark:border-border dark:bg-card dark:shadow-[0_24px_80px_-28px_rgba(0,0,0,0.72)] sm:bottom-[calc(100%+8px)] sm:w-[218px]">
                       {imageModelOptions.map((option) => {
                         const active = option.value === imageModel;

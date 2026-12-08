@@ -23,7 +23,6 @@ import {
   createPromptSplit,
   createVideoGenerationTask,
   deleteCanvas,
-  fetchCanvasModels,
   fetchCanvases,
   fetchCreationTasks,
   fetchManagedImageCollections,
@@ -74,6 +73,7 @@ import { imageModelSettingsToTaskFields, type ImageModelSettingsState } from "@/
 import { buildImageTaskRequestParameters, imageTaskRequestBodyFields } from "@/lib/image-task-request";
 import { getCachedAuthSession } from "@/lib/session";
 import { useAuthGuard } from "@/lib/use-auth-guard";
+import { useImageModelCatalog } from "@/lib/use-image-model-catalog";
 
 import {
   buildProStudioImagePayload,
@@ -104,6 +104,7 @@ import {
   blankSmartCanvasItemIds,
   canvasImageKey,
   canvasImageSource,
+  canvasQuickImageToolModel,
   clampZoom,
   createEmptySmartCanvas,
   createGroupNode,
@@ -140,6 +141,8 @@ import {
   normalizeModelCatalog,
   normalizeSmartCanvas,
   outgoingItems,
+  promptSplitTemplateForNode,
+  resolveCanvasImageModel,
   screenToWorld,
   toCanvasPayload,
   zoomViewportAt,
@@ -639,7 +642,7 @@ function generatorImageModel(generator: SmartCanvasItem): ImageModel {
   if (generatorProStudioEnabled(generator)) {
     return "gpt-image-2-official";
   }
-  return generator.data?.model || "auto";
+  return generator.data?.model || "";
 }
 
 function generatorOutputFormat(generator: SmartCanvasItem) {
@@ -808,13 +811,6 @@ function promptSplitItemTaskStatus(item: PromptSplitItem): CreationTask["status"
 
 function promptSplitItemShouldPoll(item: PromptSplitItem) {
   return item.status === "queued" || item.status === "running" || item.status === "success";
-}
-
-function promptSplitTemplateForNode(canvas: SmartCanvasDocument, node: SmartCanvasItem) {
-  const storedTemplate = node.data?.prompt_split_template_node_id
-    ? canvas.nodes.find((item) => item.id === node.data?.prompt_split_template_node_id && item.type === "image_generation") || null
-    : null;
-  return outgoingItems(canvas, node.id, ["image_generation"])[0] || storedTemplate;
 }
 
 function promptSplitHasMaskSettings(value: unknown, depth = 0): boolean {
@@ -1057,7 +1053,7 @@ function syncPromptSplitBatch(canvas: SmartCanvasDocument, nodeId: string, batch
           data: {
             ...existingOutput.data,
             prompt: existingOutput.data?.prompt || item.prompt,
-            model: existingOutput.data?.model || generator.data?.model || "auto",
+            model: existingOutput.data?.model || generator.data?.model || "",
             status: taskStatus,
             error: item.error || "",
             last_run_error_detail: taskStatus === "error" || taskStatus === "cancelled" ? item.error || "" : "",
@@ -1079,7 +1075,7 @@ function syncPromptSplitBatch(canvas: SmartCanvasDocument, nodeId: string, batch
             node_view: "full" as const,
             node_size_user_modified: false,
             prompt: item.prompt,
-            model: generator.data?.model || "auto",
+            model: generator.data?.model || "",
             status: taskStatus,
             error: item.error || "",
             last_run_error_detail: taskStatus === "error" || taskStatus === "cancelled" ? item.error || "" : "",
@@ -1618,10 +1614,17 @@ function createPastedCanvasItem(item: SmartCanvasItem, id: string, offset: numbe
 }
 
 export function useSmartCanvasController() {
-  const { isCheckingAuth } = useAuthGuard(undefined, "/canvas");
+  const { isCheckingAuth, session } = useAuthGuard(undefined, "/canvas");
+  const catalog = useImageModelCatalog(session);
+  const models = useMemo(() => normalizeModelCatalog(catalog.items, catalog.models), [catalog.items, catalog.models]);
+  const { permits: permitsImageModel } = catalog;
+  const assertImageModelAvailable = useCallback((model: string) => {
+    if (!permitsImageModel(model)) {
+      throw new Error("该图片模型当前不可用，请刷新目录并重新选择");
+    }
+  }, [permitsImageModel]);
   const [canvases, setCanvases] = useState<SmartCanvasDocument[]>([]);
   const [canvas, setCanvas] = useState<SmartCanvasDocument | null>(null);
-  const [models, setModels] = useState(() => normalizeModelCatalog([]));
   const [assets, setAssets] = useState<ManagedImageSummary[]>([]);
   const [assetNextCursor, setAssetNextCursor] = useState("");
   const [hasMoreAssets, setHasMoreAssets] = useState(false);
@@ -2178,14 +2181,10 @@ export function useSmartCanvasController() {
   const loadInitial = useCallback(async () => {
     setLoading(true);
     try {
-      const [rawCanvases, modelItems] = await Promise.all([
-        fetchCanvases(),
-        fetchCanvasModels(),
-      ]);
+      const rawCanvases = await fetchCanvases();
       const smartCanvases = smartCanvasesFromList(rawCanvases);
       setCanvases(smartCanvases);
       applyCanvas(smartCanvases[0] || createEmptySmartCanvas());
-      setModels(normalizeModelCatalog(modelItems));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载画布失败");
       applyCanvas(createEmptySmartCanvas());
@@ -3709,6 +3708,7 @@ export function useSmartCanvasController() {
     type: SmartCanvasImageToolType,
     prompt: string,
     task: CreationTask,
+    model: string,
     parameters?: SmartCanvasImageToolParameters,
   ) => {
     const output = creationTaskToOutput(task);
@@ -3721,7 +3721,7 @@ export function useSmartCanvasController() {
     node.data = {
       ...node.data,
       prompt,
-      model: task.model || "auto",
+      model: task.model || model,
       size: task.size || "1024x1024",
       n: 1,
       visibility: sourceItem.data?.visibility || "private",
@@ -3775,7 +3775,7 @@ export function useSmartCanvasController() {
                 name: imageToolResultNodeName(task.status, label),
                 data: {
                   ...item.data,
-                  model: task.model || item.data?.model || "auto",
+                  model: task.model || item.data?.model || "",
                   size: task.size || item.data?.size || "1024x1024",
                   output,
                   status: task.status,
@@ -3812,6 +3812,11 @@ export function useSmartCanvasController() {
     if (!selected) {
       return "";
     }
+    const model = canvasQuickImageToolModel(models.image, type);
+    if (!model) {
+      toast.error("当前目录没有支持此图片工具的模型，请刷新目录后重试");
+      return "";
+    }
     setRunning(true);
     try {
       const files = await imageRefsToFiles([selected.image]);
@@ -3822,13 +3827,13 @@ export function useSmartCanvasController() {
       const clientTaskId = uniqueTaskId(`smart-canvas-${type}`);
       const taskOptions = type === "background_removal" ? { background: "transparent" } : undefined;
       const taskOutputFormat = type === "background_removal" ? "png" : undefined;
-      const taskSize = type === "background_removal" ? "" : "1024x1024";
+      assertImageModelAvailable(model);
       const task = await createImageEditTask(
         clientTaskId,
         files,
         prompt,
-        "auto",
-        taskSize,
+        model,
+        "",
         undefined,
         1,
         undefined,
@@ -3841,7 +3846,7 @@ export function useSmartCanvasController() {
         undefined,
         publicImageUrls,
       );
-      const outputId = createImageToolResultNode(selected.item, selected.image, type, prompt, task, parameters);
+      const outputId = createImageToolResultNode(selected.item, selected.image, type, prompt, task, model, parameters);
       void pollTaskIntoToolResult(task.id, outputId, imageToolLabel(type));
       toast.success(`${imageToolLabel(type)}任务已提交`);
       return outputId;
@@ -3851,7 +3856,7 @@ export function useSmartCanvasController() {
     } finally {
       setRunning(false);
     }
-  }, [createImageToolResultNode, imageRefsToFiles, pollTaskIntoToolResult]);
+  }, [assertImageModelAvailable, createImageToolResultNode, imageRefsToFiles, models.image, pollTaskIntoToolResult]);
 
   const runSelectedImageEditTool = useCallback(async (
     type: SmartCanvasImageToolType,
@@ -4015,7 +4020,7 @@ export function useSmartCanvasController() {
                 data: {
                   ...item.data,
                   prompt: item.data?.prompt || current.nodes.find((node) => node.id === generatorId)?.data?.prompt || "",
-                  model: item.data?.model || current.nodes.find((node) => node.id === generatorId)?.data?.model || "auto",
+                  model: task.model || item.data?.model || current.nodes.find((node) => node.id === generatorId)?.data?.model || "",
                   output,
                   status: task.status,
                   error: task.error,
@@ -4095,13 +4100,13 @@ export function useSmartCanvasController() {
     }
   }, [updateCanvas]);
 
-  const applyPromptSplitBatch = useCallback((nodeId: string, batch: PromptSplitBatch, historyLabel?: string, dirty = true) => {
+  const applyPromptSplitBatch = useCallback((nodeId: string, batch: PromptSplitBatch, historyLabel?: string, dirty = true, submittedTemplate?: SmartCanvasItem) => {
     const current = canvasRef.current;
     const node = current?.nodes.find((item) => item.id === nodeId);
     if (!current || !node || node.type !== "llm") {
       return [] as PromptSplitFanoutPair[];
     }
-    const template = promptSplitTemplateForNode(current, node);
+    const template = submittedTemplate || promptSplitTemplateForNode(current, node);
     const synced = syncPromptSplitBatch(current, nodeId, batch, template);
     updateCanvas(() => synced.canvas, dirty, historyLabel, historyLabel ? undefined : { history: "skip" });
     if (batch.execution_mode === "direct") {
@@ -4112,7 +4117,7 @@ export function useSmartCanvasController() {
     return synced.pairs;
   }, [pollTaskIntoGenerator, updateCanvas]);
 
-  const pollPromptSplitBatch = useCallback(async (batchId: string, nodeId: string, fetchImmediately = false) => {
+  const pollPromptSplitBatch = useCallback(async (batchId: string, nodeId: string, fetchImmediately = false, submittedTemplate?: SmartCanvasItem) => {
     const pollingKey = `prompt-split:${batchId}:${nodeId}`;
     if (pollingTasksRef.current.has(pollingKey)) {
       return;
@@ -4138,7 +4143,7 @@ export function useSmartCanvasController() {
               : batch.status === "error"
                 ? "提示词拆分失败"
                 : "完成提示词拆分";
-          applyPromptSplitBatch(nodeId, batch, historyLabel, true);
+          applyPromptSplitBatch(nodeId, batch, historyLabel, true, submittedTemplate);
         } catch (error) {
           consecutiveFailures += 1;
           const message = error instanceof Error ? error.message : "同步提示词拆分任务失败";
@@ -4217,7 +4222,15 @@ export function useSmartCanvasController() {
       const clientTaskId = !node.data?.prompt_split_batch_id && node.data?.prompt_split_client_task_id
         ? node.data.prompt_split_client_task_id
         : uniqueTaskId("smart-canvas-prompt-split");
-      const imageTemplate = validation.template || createGeneratorNode({ x: 0, y: 0 });
+      let imageTemplate = validation.template || createGeneratorNode({ x: 0, y: 0 });
+      if (executionMode === "direct") {
+        const imageModel = resolveCanvasImageModel(models.image, imageTemplate.data?.model, generatorProStudioEnabled(imageTemplate));
+        if (!imageModel) {
+          toast.error("提示词拆分直出需要可用的图片模型，请刷新目录或检查模板节点");
+          return;
+        }
+        imageTemplate = { ...imageTemplate, data: { ...imageTemplate.data, model: imageModel } };
+      }
       setRunning(true);
       try {
         updateCanvas((doc) => ({
@@ -4247,6 +4260,7 @@ export function useSmartCanvasController() {
               }
             : item),
         }), true, "开始提示词拆分");
+        if (executionMode === "direct") assertImageModelAvailable(generatorImageModel(imageTemplate));
         const batch = await createPromptSplit({
           client_task_id: clientTaskId,
           prompt: inputText,
@@ -4255,9 +4269,10 @@ export function useSmartCanvasController() {
           execution_mode: executionMode,
           ...(executionMode === "direct" ? { image_request: promptSplitImageRequest(imageTemplate) } : {}),
         });
-        applyPromptSplitBatch(node.id, batch, "提交提示词拆分", true);
+        const submittedTemplate = executionMode === "direct" ? imageTemplate : undefined;
+        applyPromptSplitBatch(node.id, batch, "提交提示词拆分", true, submittedTemplate);
         if (promptSplitBatchIsActive(batch)) {
-          void pollPromptSplitBatch(batch.id, node.id);
+          void pollPromptSplitBatch(batch.id, node.id, false, submittedTemplate);
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : "提交提示词拆分失败";
@@ -4367,25 +4382,31 @@ export function useSmartCanvasController() {
     } finally {
       setRunning(false);
     }
-  }, [applyPromptSplitBatch, imageRefsToFiles, pollPromptSplitBatch, pollTaskIntoLlmNode, updateCanvas]);
+  }, [applyPromptSplitBatch, assertImageModelAvailable, imageRefsToFiles, models.image, pollPromptSplitBatch, pollTaskIntoLlmNode, updateCanvas]);
 
   const runLoopNode = useCallback(async (loopId: string, generatorId?: string) => {
     const current = canvasRef.current;
     const loop = current?.nodes.find((item) => item.id === loopId);
-    const generator = generatorId
+    const sourceGenerator = generatorId
       ? current?.nodes.find((item) => item.id === generatorId)
       : current?.edges
         .filter((edge) => edge.source === loopId)
         .map((edge) => current.nodes.find((item) => item.id === edge.target))
         .find((item) => item?.type === "image_generation");
-    if (!current || !loop || loop.type !== "loop" || !generator || generator.type !== "image_generation") {
+    if (!current || !loop || loop.type !== "loop" || !sourceGenerator || sourceGenerator.type !== "image_generation") {
       toast.error("请把循环节点连接到 图片生成 节点");
       return;
     }
-    if (isActiveTask(loop.data?.status) || isActiveTask(generator.data?.status)) {
+    if (isActiveTask(loop.data?.status) || isActiveTask(sourceGenerator.data?.status)) {
       toast.info("当前循环正在运行中");
       return;
     }
+    const imageModel = resolveCanvasImageModel(models.image, sourceGenerator.data?.model, generatorProStudioEnabled(sourceGenerator));
+    if (!imageModel) {
+      toast.error("循环需要可用的图片模型，请刷新目录或更新图片生成节点");
+      return;
+    }
+    const generator = { ...sourceGenerator, data: { ...sourceGenerator.data, model: imageModel } };
     loopStopRequestsRef.current.delete(loop.id);
 
     const loopMode = loop.data?.loop_mode === "images" ? "images" : "repeat";
@@ -4517,8 +4538,7 @@ export function useSmartCanvasController() {
               data: {
                 ...item.data,
                 ...(isGenerator ? {} : { prompt: submittedPrompt }),
-                ...(isGenerator ? {} : loopImagePreviewData),
-                model: generator.data?.model || "auto",
+                ...(isGenerator ? {} : { ...loopImagePreviewData, model: imageModel }),
                 input_images: loopMode === "images" ? [] : sourceImages,
                 output,
                 status,
@@ -4540,7 +4560,7 @@ export function useSmartCanvasController() {
               ...outputNode.data,
               prompt: submittedPrompt,
               ...loopImagePreviewData,
-              model: generator.data?.model || "auto",
+              model: imageModel,
               output,
               status,
               error,
@@ -4592,11 +4612,12 @@ export function useSmartCanvasController() {
             const publicImageUrls = publicCanvasImageUrls(editIterationImages);
             const proPayload = generatorProStudioPayload(generator, submittedPrompt, publicImageUrls, inputImageMask);
             const modelFields = proPayload ? undefined : generatorImageModelTaskFields(generator, taskCount, inputImageMask);
+            assertImageModelAvailable(imageModel);
             task = await createImageEditTask(
               uniqueTaskId("smart-canvas-loop"),
               files,
               proPayload?.prompt || submittedPrompt,
-              generatorImageModel(generator),
+              imageModel,
               generatorImageSize(generator, true),
               generatorImageQuality(generator, true),
               taskCount,
@@ -4616,10 +4637,11 @@ export function useSmartCanvasController() {
           } else {
             const proPayload = generatorProStudioPayload(generator, submittedPrompt);
             const modelFields = proPayload ? undefined : generatorImageModelTaskFields(generator, taskCount);
+            assertImageModelAvailable(imageModel);
             task = await createImageGenerationTask(
               uniqueTaskId("smart-canvas-loop"),
               proPayload?.prompt || submittedPrompt,
-              generatorImageModel(generator),
+              imageModel,
               generatorImageSize(generator),
               generatorImageQuality(generator),
               taskCount,
@@ -4705,14 +4727,24 @@ export function useSmartCanvasController() {
       loopStopRequestsRef.current.delete(loop.id);
       setRunning(false);
     }
-  }, [imageRefToDataUrl, imageRefsToFiles, loadAssets, selectSingleItem, updateCanvas]);
+  }, [assertImageModelAvailable, imageRefToDataUrl, imageRefsToFiles, loadAssets, models.image, selectSingleItem, updateCanvas]);
 
   const runGeneratorNode = useCallback(async (generatorId: string) => {
     const current = canvasRef.current;
-    const generator = current?.nodes.find((item) => item.id === generatorId);
-    if (!current || !generator || !isGenerationNode(generator)) {
+    const sourceGenerator = current?.nodes.find((item) => item.id === generatorId);
+    if (!current || !sourceGenerator || !isGenerationNode(sourceGenerator)) {
       return;
     }
+    const imageModel = sourceGenerator.type === "image_generation"
+      ? resolveCanvasImageModel(models.image, sourceGenerator.data?.model, generatorProStudioEnabled(sourceGenerator))
+      : "";
+    if (sourceGenerator.type === "image_generation" && !imageModel) {
+      toast.error("该图片模型当前不可用，请刷新目录并重新选择");
+      return;
+    }
+    const generator = sourceGenerator.type === "image_generation"
+      ? { ...sourceGenerator, data: { ...sourceGenerator.data, model: imageModel } }
+      : sourceGenerator;
     const loopNode = incomingItems(current, generator.id).find((item) => item.type === "loop");
     if (loopNode && generator.type === "image_generation") {
       await runLoopNode(loopNode.id, generator.id);
@@ -4877,11 +4909,12 @@ export function useSmartCanvasController() {
         const publicImageUrls = publicCanvasImageUrls(editInputRefs);
         const proPayload = generatorProStudioPayload(generator, submittedPrompt, publicImageUrls, inputImageMask);
         const modelFields = proPayload ? undefined : generatorImageModelTaskFields(generator, generatorImageCount(generator), inputImageMask);
+        assertImageModelAvailable(imageModel);
         task = await createImageEditTask(
           clientTaskId,
           files,
           proPayload?.prompt || submittedPrompt,
-          generatorImageModel(generator),
+          imageModel,
           generatorImageSize(generator, true),
           generatorImageQuality(generator, true),
           generatorImageCount(generator),
@@ -4901,10 +4934,11 @@ export function useSmartCanvasController() {
       } else {
         const proPayload = generatorProStudioPayload(generator, submittedPrompt);
         const modelFields = proPayload ? undefined : generatorImageModelTaskFields(generator, generatorImageCount(generator));
+        assertImageModelAvailable(imageModel);
         task = await createImageGenerationTask(
           clientTaskId,
           proPayload?.prompt || submittedPrompt,
-          generatorImageModel(generator),
+          imageModel,
           generatorImageSize(generator),
           generatorImageQuality(generator),
           generatorImageCount(generator),
@@ -4920,7 +4954,7 @@ export function useSmartCanvasController() {
         );
       }
       const output = creationTaskToOutput(task);
-      const submittedModel = task.model || generator.data?.model || (generator.type === "video_generation" ? models.video[0]?.id || "" : "auto");
+      const submittedModel = task.model || placeholderModel;
       updateCanvas((doc) => {
         let nodes = doc.nodes.map((item) => item.id === generator.id ? {
           ...item,
@@ -4995,7 +5029,7 @@ export function useSmartCanvasController() {
     } finally {
       setRunning(false);
     }
-  }, [imageRefToDataUrl, imageRefsToFiles, migrateGeneratorDirectInputsToImageNodes, models.video, pollTaskIntoGenerator, runLoopNode, selectSingleItem, updateCanvas]);
+  }, [assertImageModelAvailable, imageRefToDataUrl, imageRefsToFiles, migrateGeneratorDirectInputsToImageNodes, models.image, models.video, pollTaskIntoGenerator, runLoopNode, selectSingleItem, updateCanvas]);
 
   const stopLoopNode = useCallback(async (loopId: string) => {
     const current = canvasRef.current;
@@ -5550,6 +5584,7 @@ export function useSmartCanvasController() {
     canvases,
     canvas,
     models,
+    catalog,
     activeTeam,
     assets: assetLibraryScope === "team" ? teamAssets : assets,
     videoAssets,

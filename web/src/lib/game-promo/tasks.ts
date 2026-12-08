@@ -1,10 +1,9 @@
-import { createChatCompletionTask, createImageEditTask, createImageGenerationTask, fetchCreationTasks, fetchCanvasModels, canvasModelHasCapability, imageReferenceInputLimitForCount, type CreationTask } from "@/lib/api";
+import { availableImageModels, createChatCompletionTask, createImageEditTask, createImageGenerationTask, fetchCreationTasks, fetchCanvasModelCatalog, canvasModelHasCapability, imageReferenceInputLimitForCount, type CanvasModelOption, type CreationTask } from "@/lib/api";
 import { imageModelSettingsToTaskFields } from "@/lib/image-model-settings";
 import { fetchAuthenticatedImageBlob } from "@/lib/authenticated-image";
 import { activeStatus, canGenerateDesign, DESIGNS, parseDraft, shouldApplyTaskStatus, taskImageOutcome } from "./core";
 import { capturePromoScope, inspectPromoProject, listPromoProjects, mutatePromoProjects, promoID, updatePromoProject, type PromoBatch, type PromoProject, type PromoVersion } from "@/store/game-promo-projects";
-import { promoModelParameters, promoSafetyArea } from "./model-parameters";
-import { IMAGE_ARENA_MODEL_IDS } from "@/lib/image-arena/image-arena-model-capabilities";
+import { promoModelParameters, promoReferenceModels, promoSafetyArea } from "./model-parameters";
 import { activePromoBatch, nextPromoBatchTarget, planPromoBatch, promoBatchFingerprint, promoBatchInputs, promoProjectWorking, reconcilePromoBatch } from "./batch";
 import { applicationBannerPrompt, applicationConfirmation, applicationCopyPrompt, applicationData, applicationFingerprint, parseApplicationCopy, validateApplicationCopy, type ApplicationVersion } from "./application";
 
@@ -15,6 +14,19 @@ export function copyFingerprint(project: PromoProject) {
   return JSON.stringify([project.title, project.facts, project.activity, project.references, project.draft]);
 }
 const locks = new Set<string>();
+type PromoImagePermit = (id: string) => boolean;
+
+function requirePromoImageModel(modelID: string, permitsImageModel?: PromoImagePermit) {
+  if (!permitsImageModel?.(modelID)) {
+    throw new Error(`图片模型 ${modelID} 不可用或不支持参考图，请选择可用模型`);
+  }
+}
+
+function readPromoReferenceCatalog(items: CanvasModelOption[], imageError: string) {
+  if (imageError) throw new Error(imageError);
+  return promoReferenceModels(availableImageModels(items));
+}
+
 async function applyApplicationTask(scope: string, projectID: string, versionID: string, kind: "copy" | "banner", task: CreationTask, signal?: AbortSignal) {
   if (signal?.aborted) return;
   await updatePromoProject(scope, projectID, (p) => {
@@ -40,7 +52,7 @@ async function applyApplicationTask(scope: string, projectID: string, versionID:
     return { ...p, application: { ...a, draft, [key]: a[key].map((v) => v.id === versionID ? next : v) } };
   });
 }
-export async function submitApplicationTask(scope: string, projectID: string, kind: "copy" | "banner", correction = "", signal?: AbortSignal) {
+export async function submitApplicationTask(scope: string, projectID: string, kind: "copy" | "banner", correction = "", signal?: AbortSignal, permitsImageModel?: PromoImagePermit) {
   const lock = `${scope}:${projectID}:application-${kind}`;
   if (locks.has(lock)) return;
   locks.add(lock);
@@ -49,17 +61,19 @@ export async function submitApplicationTask(scope: string, projectID: string, ki
   try {
     const project = (await listPromoProjects(scope)).find((p) => p.id === projectID);
     if (!project) throw new Error("项目已删除");
-    const models = await fetchCanvasModels();
+    const { items: models, imageError } = await fetchCanvasModelCatalog(signal);
     if (signal?.aborted || await capturePromoScope() !== scope) throw new Error("页面已离开或账号已切换，申请提交已停止");
     if (activePromoBatch(project) || promoProjectWorking(project)) throw new Error("本项目已有批次或任务进行中，请等待完成");
-    const a = applicationData(project), capability = kind === "copy" ? "chat" : "image", modelID = kind === "copy" ? project.chatModel : project.imageModel;
-    const model = models.find((m) => m.id === modelID && m.enabled !== false &&
-      (m.group_modes?.length ? m.group_modes.includes(capability) : canvasModelHasCapability(m, capability) || m.kind === capability || m.kind === "both"));
-    if (!model) throw new Error("请选择可用的申请生成模型");
+    const a = applicationData(project), modelID = kind === "copy" ? project.chatModel : project.imageModel;
+    if (kind === "copy" && !models.some((m) => m.id === modelID && m.enabled !== false &&
+      (m.group_modes?.length ? m.group_modes.includes("chat") : canvasModelHasCapability(m, "chat") || m.kind === "both"))) {
+      throw new Error("请选择可用的申请文案模型");
+    }
     if (kind === "banner") {
+      requirePromoImageModel(modelID, permitsImageModel);
+      requirePromoImageModel(modelID, (id) => readPromoReferenceCatalog(models, imageError).some((model) => model.id === id));
       if (a.confirmed !== applicationConfirmation(project)) throw new Error("请先确认当前申请文案");
       validateApplicationCopy(a.draft);
-      if (!(IMAGE_ARENA_MODEL_IDS as readonly string[]).includes(modelID)) throw new Error("图片模型不支持申请轮播生成");
       if (project.references.length > imageReferenceInputLimitForCount(modelID, 1)) throw new Error("参考图超过模型上限");
     }
     const fingerprint = applicationFingerprint(project);
@@ -90,6 +104,7 @@ export async function submitApplicationTask(scope: string, projectID: string, ki
       const current = applicationData(latest);
       const own = (kind === "copy" ? current.copyVersions : current.banners).find((v) => v.id === id);
       if (!own || own.status !== "submitting" || (kind === "copy" ? current.copySelected : current.selected) !== id) throw new Error("申请任务状态或选中版本已改变，未提交");
+      if (kind === "banner") requirePromoImageModel(modelID, permitsImageModel);
       submitted = true;
       if (kind === "copy") return { task: createChatCompletionTask(id, prompt, modelID, [{ role: "user", content: prompt }]) };
       const fields = imageModelSettingsToTaskFields(modelID, project.settings, 1);
@@ -108,17 +123,16 @@ export async function submitApplicationTask(scope: string, projectID: string, ki
     throw error;
   } finally { locks.delete(lock); }
 }
-export async function startPromoBatch(scope: string, projectID: string, mode: PromoBatch["mode"], correction: string) {
-  const models = await fetchCanvasModels();
+export async function startPromoBatch(scope: string, projectID: string, mode: PromoBatch["mode"], correction: string, permitsImageModel: PromoImagePermit) {
+  const { items, imageError } = await fetchCanvasModelCatalog();
+  const models = readPromoReferenceCatalog(items, imageError);
   if (await capturePromoScope() !== scope) throw new Error("账号已切换，已停止启动批次");
   await updatePromoProject(scope, projectID, (p) => {
     if (activePromoBatch(p) || promoProjectWorking(p)) throw new Error("本项目已有批次或任务进行中，请等待完成或停止批次");
     if (!p.copyConfirmed) throw new Error("请先确认有效文案");
     parseDraft(JSON.stringify(p.draft));
-    const model = models.find((m) => m.id === p.imageModel && m.enabled !== false &&
-      (m.group_modes?.length ? m.group_modes.includes("image") : canvasModelHasCapability(m, "image") || m.kind === "image" || m.kind === "both"));
-    if (!model || !(IMAGE_ARENA_MODEL_IDS as readonly string[]).includes(p.imageModel) || imageReferenceInputLimitForCount(p.imageModel, 1) < 1)
-      throw new Error(`图片模型 ${p.imageModel} 不可用或不支持参考图，请选择可用模型`);
+    requirePromoImageModel(p.imageModel, permitsImageModel);
+    requirePromoImageModel(p.imageModel, (id) => models.some((model) => model.id === id));
     if (p.references.length + 1 > imageReferenceInputLimitForCount(p.imageModel, 1)) throw new Error("参考图超过模型上限，后续设计需预留主图");
     const targets = planPromoBatch(p, mode);
     if (!targets.length) throw new Error("九张设计均已完成，没有缺失设计");
@@ -158,7 +172,7 @@ async function applyTask(scope: string, projectID: string, versionID: string, de
     return next;
   });
 }
-export async function submitPromoTask(scope: string, projectID: string, design?: string, correction = "", batchID?: string, signal?: AbortSignal) {
+export async function submitPromoTask(scope: string, projectID: string, permitsImageModel: PromoImagePermit, design?: string, correction = "", batchID?: string, signal?: AbortSignal) {
   const key = `${scope}:${projectID}:${design || "copy"}`;
   if (locks.has(key)) return;
   locks.add(key);
@@ -175,6 +189,7 @@ export async function submitPromoTask(scope: string, projectID: string, design?:
     if (!batchID && promoProjectWorking(current)) throw new Error("本项目已有任务进行中，请等待完成");
     if (batch) correction = batch.correction;
     if (await capturePromoScope() !== scope) throw new Error("账号已切换，已停止提交原账号项目");
+    if (design) requirePromoImageModel(project.imageModel, permitsImageModel);
     if (design ? project.versions[design]?.some((v) => activeStatus(v.status)) : activeStatus(project.copyTask?.status)) return;
     if (design && !canGenerateDesign(project, design, selectedVersion(project, "hero"))) throw new Error("请先确认文案及当前主图");
     const refs = [...project.references];
@@ -227,6 +242,7 @@ ${carouselIndex >= 0 ? JSON.stringify(project.draft.carousel[carouselIndex]) : "
       const dispatch = await inspectPromoProject(scope, projectID, (latest) => {
         if (signal?.aborted) throw new Error("页面已离开，提交已停止");
         if (!latest) throw new Error("项目已删除，提交已停止");
+        requirePromoImageModel(project.imageModel, permitsImageModel);
         if (batchID) {
           const latestBatch = latest.batches?.find((b) => b.id === batchID);
           if (!latestBatch || activePromoBatch(latest)?.id !== batchID || reconcilePromoBatch(latest, latestBatch).status === "stopped")
@@ -251,7 +267,7 @@ ${carouselIndex >= 0 ? JSON.stringify(project.draft.carousel[carouselIndex]) : "
     throw error;
   } finally { locks.delete(key); }
 }
-export function startPromoPolling(scope: string, onUpdate: () => Promise<void>, onError: (message: string) => void) {
+export function startPromoPolling(scope: string, captureImagePermit: () => PromoImagePermit, onUpdate: () => Promise<void>, onError: (message: string) => void) {
   const controller = new AbortController();
   const scheduling = new Set<string>();
   let timer: ReturnType<typeof setTimeout>;
@@ -264,7 +280,9 @@ export function startPromoPolling(scope: string, onUpdate: () => Promise<void>, 
         const batch = project && activePromoBatch(project);
         const target = project && batch && nextPromoBatchTarget(project, batch);
         if (!target || !batch) break;
-        try { await submitPromoTask(scope, projectID, target, batch.correction, batch.id, controller.signal); }
+        const permitsImageModel = captureImagePermit();
+        if (!permitsImageModel(batch.inputs.imageModel)) break;
+        try { await submitPromoTask(scope, projectID, permitsImageModel, target, batch.correction, batch.id, controller.signal); }
         catch (error) { if (!controller.signal.aborted) onError(error instanceof Error ? error.message : String(error)); }
         if (controller.signal.aborted) break;
         await onUpdate();

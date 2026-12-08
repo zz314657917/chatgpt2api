@@ -8,7 +8,6 @@ import {
   CHAT_MODEL_OPTIONS,
   IMAGE_CREATION_MODEL_OPTIONS,
   isChatModel,
-  isImageCreationModel,
   isImageModel,
   isImageOutputFormat,
   isImageQuality,
@@ -617,7 +616,7 @@ function normalizeTurn(turn: ImageTurn & Record<string, unknown>): ImageTurn {
       ? isChatModel(turn.model)
         ? turn.model
         : DEFAULT_CHAT_MODEL
-      : isImageCreationModel(turn.model)
+      : isImageModel(turn.model)
         ? turn.model
         : DEFAULT_IMAGE_MODEL;
   const loadingPhase = getImageTurnLoadingPhase({ images });

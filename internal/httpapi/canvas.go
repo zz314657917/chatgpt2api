@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -17,6 +18,8 @@ import (
 
 const canvasTaskPollInterval = 600 * time.Millisecond
 
+const canvasImageCatalogError = "图片模型目录读取失败，请重试"
+
 type canvasModelOption struct {
 	ID               string   `json:"id"`
 	Name             string   `json:"name"`
@@ -27,8 +30,14 @@ type canvasModelOption struct {
 	Enabled          bool     `json:"enabled"`
 }
 
+type canvasModelCatalogResponse struct {
+	Items      []canvasModelOption `json:"items"`
+	ImageError string              `json:"image_error,omitempty"`
+}
+
 func (a *App) handleCanvasModels(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		a.logFrontendCriticalRequest(r, "canvas_models", started, http.StatusMethodNotAllowed)
@@ -39,9 +48,13 @@ func (a *App) handleCanvasModels(w http.ResponseWriter, r *http.Request) {
 		a.logFrontendCriticalRequest(r, "canvas_models", started, http.StatusUnauthorized)
 		return
 	}
-	util.WriteJSON(w, http.StatusOK, map[string]any{
-		"items": a.canvasModelCatalog(r.Context(), identity),
-	})
+	catalog := a.canvasModelCatalog(r.Context(), identity)
+	if catalog.ImageError != "" && len(catalog.Items) == 0 {
+		util.WriteError(w, http.StatusBadGateway, catalog.ImageError)
+		a.logFrontendCriticalRequest(r, "canvas_models", started, http.StatusBadGateway)
+		return
+	}
+	util.WriteJSON(w, http.StatusOK, catalog)
 	a.logFrontendCriticalRequest(r, "canvas_models", started, http.StatusOK)
 }
 
@@ -502,83 +515,135 @@ func isCanvasMaskRef(ref service.CanvasImageRef) bool {
 	return role == "mask" || strings.HasSuffix(name, "_mask.png") || strings.HasSuffix(name, "-mask.png")
 }
 
-func (a *App) canvasModelCatalog(ctx context.Context, identity service.Identity) []canvasModelOption {
-	if a != nil && a.config != nil && a.config.LuoyeIndependentMode() {
-		var out []canvasModelOption
-		seen := map[string]struct{}{}
-		for _, mode := range []string{"chat", "generate", "video"} {
-			binding, ok := a.sub2APIBindingForMode(ctx, identity, mode)
-			if !ok || binding.GroupID == "" {
-				continue
-			}
-			items, ok := a.sub2APIModelOptionsForBinding(ctx, binding, mode)
-			if !ok {
-				continue
-			}
-			groupMode := canvasModelGroupMode(mode)
-			for _, item := range items {
-				if !canvasModelAllowedForGroupMode(item, groupMode) {
+func (a *App) canvasModelCatalog(ctx context.Context, identity service.Identity) canvasModelCatalogResponse {
+	out := canvasModelCatalogResponse{Items: []canvasModelOption{}}
+	if identity.Provider == service.AuthProviderSub2API {
+		if a.config.LuoyeIndependentMode() {
+			for _, mode := range []string{"chat", "generate", "video"} {
+				binding, ok := a.sub2APIBindingForMode(ctx, identity, mode)
+				if !ok || binding.GroupID == "" {
 					continue
 				}
-				item = canvasModelOptionForGroupMode(item, groupMode)
-				key := groupMode + "\x00" + item.ID
-				if _, ok := seen[key]; ok {
-					continue
+				groupMode := canvasModelGroupMode(mode)
+				var items []canvasModelOption
+				if groupMode == "image" {
+					result, err := a.getSub2APIModelCatalog(ctx, binding)
+					if err != nil {
+						out.ImageError = canvasImageCatalogError
+						continue
+					}
+					items = sub2APIImageCatalogOptions(canvasModelOptionsFromCatalog(result))
+				} else {
+					items, _ = a.sub2APIModelOptionsForBinding(ctx, binding, mode)
 				}
-				seen[key] = struct{}{}
-				out = append(out, item)
+				for _, item := range items {
+					if canvasModelAllowedForGroupMode(item, groupMode) {
+						out.Items = append(out.Items, canvasModelOptionForGroupMode(item, groupMode))
+					}
+				}
 			}
-		}
-		if len(out) > 0 {
-			sortCanvasModelOptions(out)
+			sortCanvasModelOptions(out.Items)
 			return out
 		}
-	}
-	if binding, ok := a.sub2APIBindingForIdentity(identity); ok {
-		items, catalogOK := a.sub2APIModelOptionsForBinding(ctx, binding, "generate")
-		seedance := a.sub2APISeedanceModelOptions(ctx, binding)
-		if catalogOK || len(seedance) > 0 {
-			return mergeCanvasModelOptions(items, seedance)
+		if binding, ok := a.sub2APIBindingForIdentity(identity); ok {
+			var items []canvasModelOption
+			result, err := a.getSub2APIModelCatalog(ctx, binding)
+			if err == nil {
+				items = sub2APIImageCatalogOptions(canvasModelOptionsFromCatalog(result))
+				if binding.GroupID != "" {
+					if models, err := a.getSub2APIModels(ctx, binding); err == nil {
+						items = mergeCanvasModelOptions(items, canvasNonImageModelOptions(canvasModelOptionsFromModelList(models, false, true)))
+					}
+				}
+			} else {
+				out.ImageError = canvasImageCatalogError
+				var upstreamErr *protocol.ImageGenerationError
+				unsupported := errors.As(err, &upstreamErr) &&
+					(upstreamErr.StatusCode == http.StatusNotFound || upstreamErr.StatusCode == http.StatusMethodNotAllowed)
+				if models, listErr := a.getSub2APIModels(ctx, binding); listErr == nil {
+					items = canvasModelOptionsFromModelList(models, false, true)
+					if unsupported {
+						items = sub2APIImageCatalogOptions(items)
+						out.ImageError = ""
+					} else {
+						items = canvasNonImageModelOptions(items)
+					}
+				}
+			}
+			out.Items = mergeCanvasModelOptions(items, a.sub2APISeedanceModelOptions(ctx, binding))
 		}
+		return out
 	}
 	result, err := a.engine.ListModels(ctx)
 	if err != nil {
 		result = map[string]any{"data": []map[string]any{}}
 	}
-	return canvasModelOptionsFromModelList(result, true, false)
+	out.Items = canvasModelOptionsFromModelList(result, true, false)
+	return out
 }
 
 func (a *App) sub2APIModelOptionsForBinding(ctx context.Context, binding service.Sub2APIBinding, mode string) ([]canvasModelOption, bool) {
 	if result, err := a.getSub2APIModelCatalog(ctx, binding); err == nil {
 		items := canvasModelOptionsFromCatalog(result)
-		if supplemental, ok := a.sub2APIConcreteModelOptionsForBinding(ctx, binding); ok {
-			items = mergeCanvasModelOptions(items, supplemental)
-		}
-		if mode == "generate" || mode == "edit" {
-			items = addBuiltInCanvasImageModels(items)
+		if binding.GroupID != "" {
+			if models, err := a.getSub2APIModels(ctx, binding); err == nil {
+				items = mergeCanvasModelOptions(items, canvasModelOptionsFromModelList(models, false, true))
+			}
 		}
 		return items, true
 	}
 	if result, err := a.getSub2APIModels(ctx, binding); err == nil {
-		allowVideo := mode == "video"
-		items := canvasModelOptionsFromModelList(result, false, allowVideo)
-		if mode == "generate" || mode == "edit" {
-			items = addBuiltInCanvasImageModels(items)
-		}
-		return items, true
+		return canvasModelOptionsFromModelList(result, false, mode == "video"), true
 	}
 	return nil, false
 }
 
-func (a *App) sub2APIConcreteModelOptionsForBinding(ctx context.Context, binding service.Sub2APIBinding) ([]canvasModelOption, bool) {
-	if binding.GroupID == "" {
-		return nil, false
+func sub2APIImageCatalogOptions(items []canvasModelOption) []canvasModelOption {
+	mappedAutoAvailable := false
+	for _, item := range items {
+		if item.ID == sub2APIImageModel(util.ImageModelAuto) && canvasModelAllowedForGroupMode(item, "image") {
+			mappedAutoAvailable = true
+			break
+		}
 	}
-	result, err := a.getSub2APIModels(ctx, binding)
-	if err != nil {
-		return nil, false
+	if mappedAutoAvailable {
+		return items
 	}
-	return canvasModelOptionsFromModelList(result, false, true), true
+	// The gateway submission adapter sends auto as a concrete model.
+	out := items[:0]
+	for _, item := range items {
+		if item.ID != util.ImageModelAuto || !canvasModelHasCapability(item.Capabilities, "image") {
+			out = append(out, item)
+			continue
+		}
+		if canvasModelHasCapability(item.Capabilities, "chat") {
+			item.Capabilities = []string{"chat"}
+			item.Kind = "text"
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func canvasNonImageModelOptions(items []canvasModelOption) []canvasModelOption {
+	out := make([]canvasModelOption, 0, len(items))
+	for _, item := range items {
+		if canvasModelHasCapability(item.Capabilities, "image") {
+			capabilities := make([]string, 0, len(item.Capabilities)-1)
+			for _, capability := range item.Capabilities {
+				if capability != "image" {
+					capabilities = append(capabilities, capability)
+				}
+			}
+			if len(capabilities) == 0 {
+				continue
+			}
+			item.Capabilities = capabilities
+			item.Kind = canvasModelKindFromCapabilities(capabilities)
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 func mergeCanvasModelOptions(primary []canvasModelOption, supplemental []canvasModelOption) []canvasModelOption {
@@ -618,6 +683,7 @@ func canvasModelOptionForGroupMode(item canvasModelOption, groupMode string) can
 	item.Capabilities = []string{groupMode}
 	item.Kind = canvasModelKindFromCapabilities(item.Capabilities)
 	if groupMode == "video" {
+		// Sub2API reserves the catalog's video-only entries; the configured video group enables them.
 		item.Enabled = true
 	}
 	return item
@@ -643,7 +709,7 @@ func canvasModelAllowedForGroupMode(item canvasModelOption, groupMode string) bo
 		if item.Enabled == false {
 			return false
 		}
-		return (canvasModelHasCapability(item.Capabilities, "image") || canvasModelLooksLikeImage(item.ID)) &&
+		return canvasModelHasCapability(item.Capabilities, "image") &&
 			!canvasModelHasCapability(item.Capabilities, "video") &&
 			!canvasModelLooksTextOnly(item.ID) &&
 			!canvasModelLooksLikeVideo(item.ID)
@@ -651,11 +717,44 @@ func canvasModelAllowedForGroupMode(item canvasModelOption, groupMode string) bo
 }
 
 func (a *App) getSub2APIModelCatalog(ctx context.Context, binding service.Sub2APIBinding) (map[string]any, error) {
-	return a.doSub2APIRequest(ctx, binding, http.MethodGet, "model-catalog", "", nil)
+	result, err := a.doSub2APIRequest(ctx, binding, http.MethodGet, "model-catalog", "", nil)
+	if err != nil {
+		return nil, err
+	}
+	items, ok := result["items"]
+	if ok {
+		switch items := items.(type) {
+		case nil, []map[string]any:
+			return result, nil
+		case []any:
+			for _, item := range items {
+				if _, ok := item.(map[string]any); !ok {
+					return nil, fmt.Errorf("invalid model catalog item")
+				}
+			}
+			return result, nil
+		}
+	}
+	return nil, fmt.Errorf("invalid model catalog items")
 }
 
 func (a *App) getSub2APIModels(ctx context.Context, binding service.Sub2APIBinding) (map[string]any, error) {
-	return a.doSub2APIRequest(ctx, binding, http.MethodGet, "models", "", nil)
+	result, err := a.doSub2APIRequest(ctx, binding, http.MethodGet, "models", "", nil)
+	if err != nil {
+		return nil, err
+	}
+	switch items := result["data"].(type) {
+	case []map[string]any:
+		return result, nil
+	case []any:
+		for _, item := range items {
+			if _, ok := item.(map[string]any); !ok {
+				return nil, fmt.Errorf("invalid model list item")
+			}
+		}
+		return result, nil
+	}
+	return nil, fmt.Errorf("invalid model list data")
 }
 
 func canvasModelOptionsFromCatalog(result map[string]any) []canvasModelOption {
@@ -666,6 +765,9 @@ func canvasModelOptionsFromCatalog(result map[string]any) []canvasModelOption {
 			continue
 		}
 		if _, nativeSeedance := sub2APISeedanceSpec(id); nativeSeedance {
+			continue
+		}
+		if existing, ok := seen[id]; ok && !existing.Enabled {
 			continue
 		}
 		capabilities := canvasModelCapabilitiesFromCatalogItem(item, id)
@@ -680,33 +782,6 @@ func canvasModelOptionsFromCatalog(result map[string]any) []canvasModelOption {
 	return sortedCanvasModelOptions(seen)
 }
 
-func addBuiltInCanvasImageModels(items []canvasModelOption) []canvasModelOption {
-	seen := make(map[string]canvasModelOption, len(items)+6)
-	for _, item := range items {
-		if item.ID == "" || shouldHideCanvasModel(item.ID) {
-			continue
-		}
-		seen[item.ID] = item
-	}
-	for _, id := range []string{
-		util.ImageModelGPT,
-		util.ImageModelGPTOfficial,
-		util.ImageModelGeminiProPreview,
-		util.ImageModelGeminiProPreviewOfficial,
-		util.ImageModelGeminiFlashPreview,
-		util.ImageModelGeminiFlashPreviewOfficial,
-		util.ImageModelMidjourney,
-		util.ImageModelGrokImagine,
-		util.ImageModelSeedream40,
-		util.ImageModelSeedream45,
-	} {
-		if _, ok := seen[id]; !ok {
-			seen[id] = newCanvasModelOption(id, canvasModelDisplayName(id), false)
-		}
-	}
-	return sortedCanvasModelOptions(seen)
-}
-
 func canvasModelOptionsFromModelList(result map[string]any, includeLocal bool, allowVideo bool) []canvasModelOption {
 	seen := map[string]canvasModelOption{}
 	for _, item := range util.AsMapSlice(result["data"]) {
@@ -714,7 +789,16 @@ func canvasModelOptionsFromModelList(result map[string]any, includeLocal bool, a
 			if _, nativeSeedance := sub2APISeedanceSpec(id); nativeSeedance {
 				continue
 			}
-			seen[id] = newCanvasModelOption(id, firstNonEmpty(util.Clean(item["display_name"]), util.Clean(item["name"]), id), allowVideo)
+			if existing, ok := seen[id]; ok && !existing.Enabled {
+				continue
+			}
+			option := newCanvasModelOption(id, firstNonEmpty(util.Clean(item["display_name"]), util.Clean(item["name"]), id), allowVideo)
+			if capabilities := util.AsStringSlice(item["capabilities"]); !includeLocal && len(capabilities) > 0 {
+				option.Capabilities = canvasModelCapabilities(capabilities, id)
+				option.Kind = canvasModelKindFromCapabilities(option.Capabilities)
+			}
+			option.Enabled = canvasModelEnabled(item["enabled"])
+			seen[id] = option
 		}
 	}
 	if includeLocal {
@@ -1025,12 +1109,12 @@ func canvasModelCapabilities(value any, id string) []string {
 func canvasModelCapabilitiesFromCatalogItem(item map[string]any, id string) []string {
 	seen := map[string]struct{}{}
 	var capabilities []string
+	capabilities = appendCanvasModelCapabilitiesFromValue(capabilities, seen, item["capabilities"])
+	if len(capabilities) > 0 {
+		return capabilities
+	}
 	for _, key := range []string{
-		"capabilities",
 		"capability",
-		"modalities",
-		"modalities_supported",
-		"input_modalities",
 		"output_modalities",
 		"features",
 		"supported_features",
@@ -1048,7 +1132,10 @@ func canvasModelCapabilitiesFromCatalogItem(item map[string]any, id string) []st
 	if len(capabilities) > 0 {
 		return capabilities
 	}
-	return canvasModelCapabilities(nil, id)
+	if canvasModelLooksLikeVideo(id) {
+		return []string{"video"}
+	}
+	return []string{"chat"}
 }
 
 func appendCanvasModelCapabilitiesFromValue(capabilities []string, seen map[string]struct{}, value any) []string {

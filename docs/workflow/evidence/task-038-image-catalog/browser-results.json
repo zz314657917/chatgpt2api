@@ -1,0 +1,264 @@
+{
+  "checks": [
+    {
+      "name": "menu-image",
+      "status": "PASS",
+      "detail": [
+        "QA Image A标准版本"
+      ],
+      "catalog": [
+        {
+          "key": "a",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    },
+    {
+      "name": "menu-arena",
+      "status": "PASS",
+      "detail": [
+        "QA Image A"
+      ],
+      "catalog": [
+        {
+          "key": "a",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    },
+    {
+      "name": "menu-canvas",
+      "status": "PASS",
+      "detail": [
+        "QA Image A"
+      ],
+      "catalog": [
+        {
+          "key": "a",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    },
+    {
+      "name": "menu-ecommerce",
+      "status": "PASS",
+      "detail": [
+        "QA Image A"
+      ],
+      "catalog": [
+        {
+          "key": "a",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    },
+    {
+      "name": "menu-social",
+      "status": "PASS",
+      "detail": [
+        "QA Image A"
+      ],
+      "catalog": [
+        {
+          "key": "a",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    },
+    {
+      "name": "menu-promo",
+      "status": "PASS",
+      "detail": [
+        "gpt-image-2"
+      ],
+      "catalog": [
+        {
+          "key": "a",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    },
+    {
+      "name": "empty-and-error-retry",
+      "status": "PASS",
+      "detail": {
+        "empty": "submit disabled",
+        "error": "submit disabled",
+        "retry": "draft preserved; current advertised model submitted"
+      },
+      "catalog": [
+        {
+          "key": "empty",
+          "status": "200"
+        },
+        {
+          "key": "error",
+          "status": "503"
+        },
+        {
+          "key": "error",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [
+        {
+          "method": "POST",
+          "routePath": "/api/creation-tasks/image-generations",
+          "model": "gpt-image-2",
+          "key": "error"
+        }
+      ],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    },
+    {
+      "name": "late-binding-and-stale-promo",
+      "status": "PASS",
+      "detail": {
+        "lateResult": "200",
+        "loadingBlocked": true,
+        "savedModelBlocked": true,
+        "draftPreserved": true
+      },
+      "catalog": [
+        {
+          "key": "a",
+          "status": "200"
+        },
+        {
+          "key": "a",
+          "status": "200"
+        },
+        {
+          "key": "b",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [
+        {
+          "method": "POST",
+          "routePath": "/api/creation-tasks/image-generations",
+          "model": "gpt-image-2-official",
+          "key": "b"
+        }
+      ],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    },
+    {
+      "name": "professional-canvas",
+      "status": "PASS",
+      "detail": {
+        "lockedModel": "gpt-image-2-official",
+        "replacement": "gpt-image-2",
+        "noImagePost": true
+      },
+      "catalog": [
+        {
+          "key": "b",
+          "status": "200"
+        },
+        {
+          "key": "a",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    },
+    {
+      "name": "professional-ecommerce",
+      "status": "PASS",
+      "detail": {
+        "lockedModel": "gpt-image-2-official",
+        "replacement": "gpt-image-2",
+        "noImagePost": true
+      },
+      "catalog": [
+        {
+          "key": "b",
+          "status": "200"
+        },
+        {
+          "key": "a",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    },
+    {
+      "name": "persisted-identifiers",
+      "status": "PASS",
+      "detail": [
+        "auto",
+        "qa-renderer-custom",
+        "qa-renderer-legacy"
+      ],
+      "catalog": [
+        {
+          "key": "a",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    },
+    {
+      "name": "restored-queue-unavailable-model",
+      "status": "PASS",
+      "detail": {
+        "recoveredStatusReads": [
+          "qa-stale-server-task"
+        ],
+        "noNewImagePost": true
+      },
+      "catalog": [
+        {
+          "key": "a",
+          "status": "200"
+        },
+        {
+          "key": "a",
+          "status": "200"
+        }
+      ],
+      "imagePosts": [],
+      "blockedExternalHosts": [
+        "fonts.googleapis.com"
+      ]
+    }
+  ]
+}

@@ -5053,64 +5053,22 @@ func TestCanvasModelsUseSub2APIGatewayForBoundUser(t *testing.T) {
 		t.Fatalf("canvas models json: %v", err)
 	}
 	items := util.AsMapSlice(payload["items"])
-	if len(items) != 13 {
-		t.Fatalf("canvas models items = %#v", items)
+	if len(items) != 4 || payload["image_error"] != nil {
+		t.Fatalf("canvas models payload = %#v", payload)
 	}
-	ids := map[string]string{}
-	capabilities := map[string][]string{}
-	enabled := map[string]bool{}
+	want := map[string]string{"remote-chat": "text", util.ImageModelGPT: "image", "sora-2": "video", "sd_2.5_ORelay_special": "video"}
 	for _, item := range items {
-		if item["id"] == "sd_2.5_ORelay_special" && (item["kind"] != "video" || item["enabled"] != true || !reflect.DeepEqual(util.AsStringSlice(item["video_resolutions"]), []string{"1080p"})) {
+		id := util.Clean(item["id"])
+		if kind, ok := want[id]; !ok || item["kind"] != kind || item["enabled"] != (id != "sora-2") {
+			t.Fatalf("unexpected catalog item: %#v", item)
+		}
+		delete(want, id)
+		if id == "sd_2.5_ORelay_special" && !reflect.DeepEqual(util.AsStringSlice(item["video_resolutions"]), []string{"1080p"}) {
 			t.Fatalf("catalog video quote = %#v", item)
 		}
-		ids[util.Clean(item["id"])] = util.Clean(item["kind"])
-		capabilities[util.Clean(item["id"])] = util.AsStringSlice(item["capabilities"])
-		enabled[util.Clean(item["id"])] = util.ToBool(item["enabled"])
 	}
-	if ids["remote-chat"] != "text" ||
-		ids[util.ImageModelGPT] != "image" ||
-		ids[util.ImageModelGPTOfficial] != "image" ||
-		ids[util.ImageModelGeminiProPreview] != "image" ||
-		ids[util.ImageModelGeminiProPreviewOfficial] != "image" ||
-		ids[util.ImageModelGeminiFlashPreview] != "image" ||
-		ids[util.ImageModelGeminiFlashPreviewOfficial] != "image" ||
-		ids[util.ImageModelMidjourney] != "image" ||
-		ids[util.ImageModelGrokImagine] != "image" ||
-		ids[util.ImageModelSeedream40] != "image" ||
-		ids[util.ImageModelSeedream45] != "image" ||
-		ids["sora-2"] != "video" {
-		t.Fatalf("canvas model kinds = %#v", ids)
-	}
-	if fmt.Sprint(capabilities["remote-chat"]) != "[chat]" ||
-		fmt.Sprint(capabilities[util.ImageModelGPT]) != "[image]" ||
-		fmt.Sprint(capabilities[util.ImageModelGPTOfficial]) != "[image]" ||
-		fmt.Sprint(capabilities[util.ImageModelGeminiProPreview]) != "[image]" ||
-		fmt.Sprint(capabilities[util.ImageModelGeminiProPreviewOfficial]) != "[image]" ||
-		fmt.Sprint(capabilities[util.ImageModelGeminiFlashPreview]) != "[image]" ||
-		fmt.Sprint(capabilities[util.ImageModelGeminiFlashPreviewOfficial]) != "[image]" ||
-		fmt.Sprint(capabilities[util.ImageModelMidjourney]) != "[image]" ||
-		fmt.Sprint(capabilities[util.ImageModelGrokImagine]) != "[image]" ||
-		fmt.Sprint(capabilities[util.ImageModelSeedream40]) != "[image]" ||
-		fmt.Sprint(capabilities[util.ImageModelSeedream45]) != "[image]" ||
-		fmt.Sprint(capabilities["sora-2"]) != "[video]" {
-		t.Fatalf("canvas model capabilities = %#v", capabilities)
-	}
-	if !enabled["remote-chat"] ||
-		!enabled[util.ImageModelGPT] ||
-		!enabled[util.ImageModelGPTOfficial] ||
-		!enabled[util.ImageModelGeminiProPreview] ||
-		!enabled[util.ImageModelGeminiProPreviewOfficial] ||
-		!enabled[util.ImageModelGeminiFlashPreview] ||
-		!enabled[util.ImageModelGeminiFlashPreviewOfficial] ||
-		!enabled[util.ImageModelMidjourney] ||
-		!enabled[util.ImageModelGrokImagine] ||
-		!enabled[util.ImageModelSeedream40] ||
-		!enabled[util.ImageModelSeedream45] ||
-		enabled["sora-2"] {
-		t.Fatalf("canvas model enabled flags = %#v", enabled)
-	}
-	if _, ok := ids[util.ImageModelAuto]; ok {
-		t.Fatalf("sub2api model catalog should not inject local auto model: %#v", ids)
+	if len(want) > 0 {
+		t.Fatalf("missing catalog items: %#v", want)
 	}
 }
 
@@ -5173,24 +5131,14 @@ func TestCanvasModelsFallbackToSub2APIModelsForBoundUser(t *testing.T) {
 		t.Fatalf("canvas models json: %v", err)
 	}
 	items := util.AsMapSlice(payload["items"])
-	if len(items) != 11 {
-		t.Fatalf("canvas models items = %#v", items)
+	if len(items) != 2 || payload["image_error"] != nil {
+		t.Fatalf("canvas models payload = %#v", payload)
 	}
 	ids := map[string]string{}
 	for _, item := range items {
 		ids[util.Clean(item["id"])] = util.Clean(item["kind"])
 	}
-	if ids["remote-chat"] != "text" ||
-		ids[util.ImageModelGPT] != "image" ||
-		ids[util.ImageModelGPTOfficial] != "image" ||
-		ids[util.ImageModelGeminiProPreview] != "image" ||
-		ids[util.ImageModelGeminiProPreviewOfficial] != "image" ||
-		ids[util.ImageModelGeminiFlashPreview] != "image" ||
-		ids[util.ImageModelGeminiFlashPreviewOfficial] != "image" ||
-		ids[util.ImageModelMidjourney] != "image" ||
-		ids[util.ImageModelGrokImagine] != "image" ||
-		ids[util.ImageModelSeedream40] != "image" ||
-		ids[util.ImageModelSeedream45] != "image" {
+	if ids["remote-chat"] != "text" || ids[util.ImageModelGPT] != "image" {
 		t.Fatalf("canvas model kinds = %#v", ids)
 	}
 }
@@ -9106,7 +9054,7 @@ func TestLuoyeIndependentCanvasModelsUseDefaultGroups(t *testing.T) {
 			modelModes[id][mode] = true
 		}
 	}
-	for _, id := range []string{"chat-group-model", util.ImageModelGPT, util.ImageModelGPTOfficial, "video-group-model"} {
+	for _, id := range []string{"chat-group-model", util.ImageModelGPT, "video-group-model"} {
 		if !ids[id] {
 			t.Fatalf("model %q missing from %#v", id, body["items"])
 		}
@@ -9121,7 +9069,7 @@ func TestLuoyeIndependentCanvasModelsUseDefaultGroups(t *testing.T) {
 		modelModes["video-group-model"]["chat"] || modelModes["video-group-model"]["image"] {
 		t.Fatalf("model leaked across groups = %#v items=%#v", modelModes, body["items"])
 	}
-	if ids[util.ImageModelGPT55] || ids[util.ImageModelAuto] {
+	if ids[util.ImageModelGPT55] || ids[util.ImageModelAuto] || ids[util.ImageModelGPTOfficial] {
 		t.Fatalf("independent model catalog leaked local chat defaults: %#v", body["items"])
 	}
 	if ids["glm-4.7"] || ids["gpt-4.1"] {
@@ -9239,7 +9187,6 @@ func TestLuoyeIndependentCanvasModelsSupplementCatalogWithGroupModels(t *testing
 		"chat-group:/model-catalog",
 		"chat-group:/models",
 		"image-group:/model-catalog",
-		"image-group:/models",
 		"video-group:/model-catalog",
 		"video-group:/models",
 	}
@@ -9357,7 +9304,6 @@ func TestLuoyeIndependentCanvasModelsSupplementVideoGroupModelsByName(t *testing
 		"chat-group:/model-catalog",
 		"chat-group:/models",
 		"image-group:/model-catalog",
-		"image-group:/models",
 		"video-group:/model-catalog",
 		"video-group:/models",
 	}

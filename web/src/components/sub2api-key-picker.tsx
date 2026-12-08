@@ -16,6 +16,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   bindSub2APIKey,
+  SUB2API_BINDING_CHANGED_EVENT,
   fetchSub2APIBinding,
   fetchSub2APIKeys,
   type Sub2APIBinding,
@@ -24,8 +25,6 @@ import {
 import { AUTH_SESSION_CHANGE_EVENT, getCachedAuthSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import type { StoredAuthSession } from "@/store/auth";
-
-export const SUB2API_BINDING_CHANGED_EVENT = "chatgpt2api:sub2api-binding-change";
 
 type PickerState = {
   loading: boolean;

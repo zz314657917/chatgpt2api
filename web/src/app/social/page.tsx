@@ -21,6 +21,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { ModelProviderOptionLabel } from "@/components/model-provider-icon";
+import { ImageCatalogStatus } from "@/components/image-catalog-status";
 import { useMobileNav } from "@/components/mobile-nav-context";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -45,20 +46,16 @@ import {
   canvasModelHasCapability,
   CHAT_MODEL_OPTIONS,
   DEFAULT_CHAT_MODEL,
-  DEFAULT_IMAGE_MODEL,
-  IMAGE_CREATION_MODEL_OPTIONS,
   createSocialProject,
   deleteSocialProject,
   exportSocialProject,
   fetchCreationTasks,
-  fetchCanvasModels,
   fetchManagedImages,
   fetchManagedTextAssets,
   fetchSocialProjects,
   fetchTeamWorkspace,
   generateSocialProjectCards,
   generateSocialProjectCopy,
-  isImageCreationModel,
   saveSocialProject,
   uploadManagedImages,
   createManagedTextAsset,
@@ -78,6 +75,7 @@ import { getManagedImagePreviewUrlFromPath, getManagedImageUrlFromPath } from "@
 import { displayModelLabel } from "@/lib/model-display";
 import { useAppMeta } from "@/lib/use-app-meta";
 import { useAuthGuard } from "@/lib/use-auth-guard";
+import { useImageModelCatalog } from "@/lib/use-image-model-catalog";
 import { cn } from "@/lib/utils";
 
 const DEFAULT_TOPIC = "未命名小红书内容";
@@ -170,21 +168,14 @@ function socialModelOption(model: CanvasModelOption): SocialModelMenuOption {
   return { value: model.id, label: displayModelLabel(model.id, model.name || model.id) };
 }
 
-function socialModelsByCapability(models: CanvasModelOption[], capability: "chat" | "image") {
+function socialChatModels(models: CanvasModelOption[]) {
   return models
     .filter((model) => model.enabled !== false)
     .filter((model) => {
       if (Array.isArray(model.group_modes) && model.group_modes.length > 0) {
-        return model.group_modes.includes(capability);
+        return model.group_modes.includes("chat");
       }
-      const hasRequestedCapability =
-        canvasModelHasCapability(model, capability) ||
-        (capability === "chat" && (model.kind === "text" || model.kind === "both")) ||
-        (capability === "image" && (model.kind === "image" || model.kind === "both"));
-      if (!hasRequestedCapability) {
-        return false;
-      }
-      return capability !== "image" || isImageCreationModel(model.id);
+      return canvasModelHasCapability(model, "chat") || model.kind === "text" || model.kind === "both";
     })
     .map(socialModelOption);
 }
@@ -194,7 +185,6 @@ function mergeSocialModelOptions(
   localOptions: readonly SocialModelMenuOption[],
   selectedModel: ImageModel,
   preferRemoteOnly = false,
-  canKeepSelectedModelValue: (model: ImageModel) => boolean = () => true,
 ) {
   const seen = new Set<string>();
   const merged: SocialModelMenuOption[] = [];
@@ -207,7 +197,7 @@ function mergeSocialModelOptions(
     merged.push({ ...option, label: displayModelLabel(option.value, option.label) });
   }
   const canKeepSelectedModel = !(preferRemoteOnly && remoteOptions.length > 0);
-  if (canKeepSelectedModel && selectedModel && !seen.has(selectedModel) && canKeepSelectedModelValue(selectedModel)) {
+  if (canKeepSelectedModel && selectedModel && !seen.has(selectedModel)) {
     merged.unshift({ value: selectedModel, label: displayModelLabel(selectedModel) });
   }
   return merged;
@@ -459,7 +449,8 @@ function projectTitle(project: SocialProject) {
 }
 
 export default function SocialPage() {
-  const { isCheckingAuth } = useAuthGuard(undefined, "/social");
+  const { isCheckingAuth, session } = useAuthGuard(undefined, "/social");
+  const catalog = useImageModelCatalog(session);
   const appMeta = useAppMeta();
   const { clearPanel, closeDrawer, setPanel } = useMobileNav();
   const [projects, setProjects] = useState<SocialProject[]>([]);
@@ -492,8 +483,7 @@ export default function SocialPage() {
   const [activeTeam, setActiveTeam] = useState<TeamSummary | null>(null);
   const libraryRequestIdRef = useRef(0);
   const [chatModel, setChatModel] = useState<ImageModel>(DEFAULT_CHAT_MODEL);
-  const [imageModel, setImageModel] = useState<ImageModel>(DEFAULT_IMAGE_MODEL);
-  const [remoteCanvasModels, setRemoteCanvasModels] = useState<CanvasModelOption[]>([]);
+  const [imageModel, setImageModel] = useState<ImageModel>("");
   const [selectedCardIndex, setSelectedCardIndex] = useState(0);
 
   const selectedProject = useMemo(
@@ -506,13 +496,16 @@ export default function SocialPage() {
   );
   const activeCard = draft.cards[selectedCardIndex] || null;
   const chatModelOptions = useMemo(
-    () => mergeSocialModelOptions(socialModelsByCapability(remoteCanvasModels, "chat"), CHAT_MODEL_OPTIONS, chatModel, appMeta.luoye_independent_mode),
-    [appMeta.luoye_independent_mode, chatModel, remoteCanvasModels],
+    () => mergeSocialModelOptions(socialChatModels(catalog.items), CHAT_MODEL_OPTIONS, chatModel, appMeta.luoye_independent_mode),
+    [appMeta.luoye_independent_mode, chatModel, catalog.items],
   );
   const imageModelOptions = useMemo(
-    () => mergeSocialModelOptions(socialModelsByCapability(remoteCanvasModels, "image"), IMAGE_CREATION_MODEL_OPTIONS, imageModel, false, isImageCreationModel),
-    [imageModel, remoteCanvasModels],
+    () => catalog.models.map(socialModelOption),
+    [catalog.models],
   );
+  const effectiveImageModel = imageModelOptions.some((option) => option.value === imageModel)
+    ? imageModel
+    : imageModelOptions[0]?.value || "";
   const pendingTaskIds = useMemo(() => {
     const ids = new Set<string>();
     if (selectedProject?.copy_task_id && selectedProject.status === "generating_copy") {
@@ -558,36 +551,10 @@ export default function SocialPage() {
   }, [isCheckingAuth, reload]);
 
   useEffect(() => {
-    let cancelled = false;
-    const loadModelCatalog = async () => {
-      try {
-        const models = await fetchCanvasModels();
-        if (!cancelled) {
-          setRemoteCanvasModels(models);
-        }
-      } catch {
-        if (!cancelled) {
-          setRemoteCanvasModels([]);
-        }
-      }
-    };
-    void loadModelCatalog();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
     if (!chatModelOptions.some((option) => option.value === chatModel)) {
       setChatModel(chatModelOptions[0]?.value || DEFAULT_CHAT_MODEL);
     }
   }, [chatModel, chatModelOptions]);
-
-  useEffect(() => {
-    if (!imageModelOptions.some((option) => option.value === imageModel)) {
-      setImageModel(imageModelOptions[0]?.value || DEFAULT_IMAGE_MODEL);
-    }
-  }, [imageModel, imageModelOptions]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1018,11 +985,20 @@ export default function SocialPage() {
 
   const submitCards = async () => {
     if (!selectedProject || generatingCards) return;
+    const canSubmit = () => catalog.permits(effectiveImageModel);
+    if (!canSubmit()) {
+      toast.error("当前配图模型不可用，请选择可用模型后重试");
+      return;
+    }
     const saved = await persist();
     if (!saved) return;
+    if (!canSubmit()) {
+      toast.error("配图模型目录已变化，请确认模型后重试");
+      return;
+    }
     setGeneratingCards(true);
     try {
-      const result = await generateSocialProjectCards(saved.id, imageModel);
+      const result = await generateSocialProjectCards(saved.id, effectiveImageModel);
       applyProject(result.item);
       toast.success(result.tasks.length ? "已提交 AI 配图任务" : "当前卡片无需 AI 配图");
       if (result.tasks.length === 0) {
@@ -1399,9 +1375,9 @@ export default function SocialPage() {
                   </label>
                   <label className="grid gap-1.5">
                     <span className="text-xs font-medium text-muted-foreground">配图模型</span>
-                    <Select value={imageModel} onValueChange={(value) => setImageModel(value as ImageModel)}>
+                    <Select value={effectiveImageModel} onValueChange={setImageModel} disabled={imageModelOptions.length === 0}>
                       <SelectTrigger className="h-10 rounded-xl">
-                        <SelectValue />
+                        <SelectValue placeholder="暂无可用模型" />
                       </SelectTrigger>
                       <SelectContent>
                         {imageModelOptions.map((option) => (
@@ -1413,12 +1389,13 @@ export default function SocialPage() {
                     </Select>
                   </label>
                 </div>
+                <ImageCatalogStatus catalog={catalog} emptyText="当前账号没有可用的配图模型" />
                 <div className="grid grid-cols-2 gap-2">
                   <Button className="h-10 rounded-xl" onClick={() => void submitCopy()} disabled={generatingCopy}>
                     {generatingCopy || selectedProject.status === "generating_copy" ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
                     生成文案
                   </Button>
-                  <Button variant="outline" className="h-10 rounded-xl" onClick={() => void submitCards()} disabled={generatingCards || draft.cards.length === 0}>
+                  <Button variant="outline" className="h-10 rounded-xl" onClick={() => void submitCards()} disabled={generatingCards || !effectiveImageModel || draft.cards.length === 0}>
                     {generatingCards || selectedProject.status === "generating_cards" ? <LoaderCircle className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
                     生成配图
                   </Button>
