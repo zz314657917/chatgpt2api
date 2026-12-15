@@ -1,17 +1,17 @@
 import { availableImageModels, createChatCompletionTask, createImageEditTask, createImageGenerationTask, fetchCreationTasks, fetchCanvasModelCatalog, canvasModelHasCapability, imageReferenceInputLimitForCount, type CanvasModelOption, type CreationTask } from "@/lib/api";
 import { imageModelSettingsToTaskFields } from "@/lib/image-model-settings";
 import { fetchAuthenticatedImageBlob } from "@/lib/authenticated-image";
-import { activeStatus, canGenerateDesign, DESIGNS, parseDraft, shouldApplyTaskStatus, taskImageOutcome } from "./core";
+import { activeStatus, DESIGNS, parseDraft, shouldApplyTaskStatus, taskImageOutcome } from "./core";
 import { capturePromoScope, inspectPromoProject, listPromoProjects, mutatePromoProjects, promoID, updatePromoProject, type PromoBatch, type PromoProject, type PromoVersion } from "@/store/game-promo-projects";
 import { promoModelParameters, promoReferenceModels, promoSafetyArea } from "./model-parameters";
-import { activePromoBatch, nextPromoBatchTarget, planPromoBatch, promoBatchFingerprint, promoBatchInputs, promoProjectWorking, reconcilePromoBatch } from "./batch";
+import { activePromoBatch, canGenerateCurrentDesign, designSignature, nextPromoBatchTarget, planPromoBatch, promoBatchFingerprint, promoBatchHeroApproval, promoBatchInputs, promoCopyInputs, promoProjectWorking, reconcilePromoBatch } from "./batch";
 import { applicationBannerPrompt, applicationConfirmation, applicationCopyPrompt, applicationData, applicationFingerprint, parseApplicationCopy, validateApplicationCopy, type ApplicationVersion } from "./application";
 
 export function selectedVersion(project: PromoProject, design: string) {
   return project.versions[design]?.find((v) => v.id === project.selected[design]);
 }
 export function copyFingerprint(project: PromoProject) {
-  return JSON.stringify([project.title, project.facts, project.activity, project.references, project.draft]);
+  return "copy:v1:" + JSON.stringify([...promoCopyInputs(project), project.draft]);
 }
 const locks = new Set<string>();
 type PromoImagePermit = (id: string) => boolean;
@@ -123,7 +123,8 @@ export async function submitApplicationTask(scope: string, projectID: string, ki
     throw error;
   } finally { locks.delete(lock); }
 }
-export async function startPromoBatch(scope: string, projectID: string, mode: PromoBatch["mode"], correction: string, permitsImageModel: PromoImagePermit) {
+export async function startPromoBatch(scope: string, projectID: string, mode: PromoBatch["mode"], correction: string, permitsImageModel: PromoImagePermit,
+  options?: { selected?: string[]; autoApproveHero?: boolean }) {
   const { items, imageError } = await fetchCanvasModelCatalog();
   const models = readPromoReferenceCatalog(items, imageError);
   if (await capturePromoScope() !== scope) throw new Error("账号已切换，已停止启动批次");
@@ -133,11 +134,17 @@ export async function startPromoBatch(scope: string, projectID: string, mode: Pr
     parseDraft(JSON.stringify(p.draft));
     requirePromoImageModel(p.imageModel, permitsImageModel);
     requirePromoImageModel(p.imageModel, (id) => models.some((model) => model.id === id));
-    if (p.references.length + 1 > imageReferenceInputLimitForCount(p.imageModel, 1)) throw new Error("参考图超过模型上限，后续设计需预留主图");
-    const targets = planPromoBatch(p, mode);
-    if (!targets.length) throw new Error("九张设计均已完成，没有缺失设计");
+    const targets = planPromoBatch(p, mode, options?.selected);
+    if (!targets.length) throw new Error(mode === "selected" ? "请至少选中一张要生成的设计" : "九张设计均已完成，没有缺失设计");
+    const includesHero = targets.some((t) => t.design === "hero");
+    const includesDependents = targets.some((t) => t.design !== "hero");
+    if (mode === "selected" && !includesHero && !canGenerateCurrentDesign(p, "banner")) throw new Error("请先确认当前有效主图，或者将主图一并选中生成");
+    if (p.references.length + Number(includesDependents) > imageReferenceInputLimitForCount(p.imageModel, 1)) {
+      throw new Error(includesDependents ? "参考图超过模型上限，后续设计需预留主图" : "参考图超过模型上限");
+    }
     const batch: PromoBatch = { id: promoID(), mode, correction: correction.trim(), targets, fingerprint: promoBatchFingerprint(p),
-      inputs: promoBatchInputs(p), heroVersionID: targets.some((t) => t.design === "hero") ? undefined : p.selected.hero,
+      inputs: promoBatchInputs(p), heroVersionID: includesHero ? undefined : p.selected.hero,
+      autoApproveHero: mode !== "selected" && options?.autoApproveHero === true,
       status: "running", createdAt: new Date().toISOString() };
     return { ...p, batches: [...(p.batches || []), reconcilePromoBatch(p, batch)] };
   });
@@ -165,7 +172,9 @@ async function applyTask(scope: string, projectID: string, versionID: string, de
     if (task.status === "success") {
       try {
         const draft = parseDraft(task.data?.map((d) => d.text_response || "").join("\n") || "");
-        if (p.copyTask.prompt !== copyFingerprint(p)) throw new Error("输入或文案已修改，旧任务文案已保留但未覆盖；请重新生成文案");
+        const fingerprint = p.copyTask.prompt.startsWith("copy:v1:") ? copyFingerprint(p) :
+          JSON.stringify([p.title, p.facts, p.activity, p.references, p.draft]);
+        if (p.copyTask.prompt !== fingerprint) throw new Error("输入或文案已修改，旧任务文案已保留但未覆盖；请重新生成文案");
         next.draft = draft; next.copyConfirmed = false; next.heroApproved = undefined;
       } catch (error) { next.copyTask = { ...next.copyTask!, status: "error", error: String(error instanceof Error ? error.message : error) }; }
     }
@@ -191,9 +200,14 @@ export async function submitPromoTask(scope: string, projectID: string, permitsI
     if (await capturePromoScope() !== scope) throw new Error("账号已切换，已停止提交原账号项目");
     if (design) requirePromoImageModel(project.imageModel, permitsImageModel);
     if (design ? project.versions[design]?.some((v) => activeStatus(v.status)) : activeStatus(project.copyTask?.status)) return;
-    if (design && !canGenerateDesign(project, design, selectedVersion(project, "hero"))) throw new Error("请先确认文案及当前主图");
+    if (design && !canGenerateCurrentDesign(project, design)) throw new Error("请先确认文案及当前有效主图");
     const refs = [...project.references];
     const hero = selectedVersion(project, "hero");
+    const sameHero = (p: PromoProject) => {
+      if (!design || design === "hero") return true;
+      const current = selectedVersion(p, "hero");
+      return current?.id === hero?.id && current?.source === hero?.source;
+    };
     if (design && design !== "hero" && hero?.source) refs.unshift({ id: hero.id, name: "已确认主图", source: hero.source, purpose: "保持角色、画风、Logo和视觉一致性" });
     if (design && refs.length > imageReferenceInputLimitForCount(project.imageModel, 1)) throw new Error("参考图超过模型上限，请手动移除参考图或选择支持更多参考图的模型");
     const definition = DESIGNS.find((d) => d.id === design);
@@ -206,7 +220,8 @@ ${carouselIndex >= 0 ? JSON.stringify(project.draft.carousel[carouselIndex]) : "
 参考图按顺序的用途：${refs.map((r, i) => `${i + 1}. ${r.name}：${r.purpose || "视觉参考，不推断事实"}`).join("\n")}
 保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。${design === "banner" ? `最终横幅1082×300，模型画幅裁剪后安全区高度为${bannerSafety!.heightPercent}%，关键文字与Logo须集中在中央${Math.max(10, bannerSafety!.heightPercent - 8)}%高度内。` : design?.startsWith("portrait") ? "最终为140×160或140×180，请在中央安全区域安排竖版完整海报。" : "最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。"}
 修正要求：${correction || "无"}。禁止编造额外事实。` : copyFingerprint(project);
-    const version: PromoVersion = { id, taskId: id, status: "submitting", prompt, createdAt: new Date().toISOString() };
+    const version: PromoVersion = { id, taskId: id, status: "submitting", prompt, createdAt: new Date().toISOString(),
+      signature: design ? designSignature(project, design) : undefined };
     const claimed = await mutatePromoProjects(scope, (items) => {
       let accepted = false;
       const next = items.map((p) => {
@@ -215,6 +230,7 @@ ${carouselIndex >= 0 ? JSON.stringify(project.draft.carousel[carouselIndex]) : "
         if (batchID ? !ownedBatch || nextPromoBatchTarget(p, ownedBatch) !== design :
           Boolean(activePromoBatch(p) || promoProjectWorking(p))) return p;
         if (promoBatchFingerprint(p) !== promoBatchFingerprint(project)) return p;
+        if (design && (!canGenerateCurrentDesign(p, design) || designSignature(p, design) !== version.signature || !sameHero(p))) return p;
         accepted = true;
         return { ...(design ? { ...p, heroApproved: design === "hero" ? undefined : p.heroApproved,
           versions: { ...p.versions, [design]: [...(p.versions[design] || []), version] }, selected: { ...p.selected, [design]: id } } :
@@ -247,9 +263,10 @@ ${carouselIndex >= 0 ? JSON.stringify(project.draft.carousel[carouselIndex]) : "
           const latestBatch = latest.batches?.find((b) => b.id === batchID);
           if (!latestBatch || activePromoBatch(latest)?.id !== batchID || reconcilePromoBatch(latest, latestBatch).status === "stopped")
             throw new Error("批次已停止或输入改变，未提交此任务");
-          if (design !== "hero" && (latest.heroApproved !== latestBatch.heroVersionID || latest.selected.hero !== latestBatch.heroVersionID ||
-            !canGenerateDesign(latest, design, selectedVersion(latest, "hero")))) throw new Error("本批主图已切换或取消确认，未提交此任务");
+          if (design !== "hero" && latest.heroApproved !== latestBatch.heroVersionID) throw new Error("本批主图已切换或取消确认，未提交此任务");
         } else if (promoBatchFingerprint(latest) !== promoBatchFingerprint(project)) throw new Error("输入已改变，未提交此任务");
+        if (!canGenerateCurrentDesign(latest, design) || latest.selected[design] !== id || designSignature(latest, design) !== version.signature || !sameHero(latest))
+          throw new Error("文案、主图或设计版本已改变，未提交此任务");
         submitted = true;
         // Dispatch under the storage lock, but release it before awaiting the network.
         return { task: files.length ? createImageEditTask(id, files, prompt, project.imageModel, params.size, params.quality, 1, undefined, "private", params.imageResolution, params.outputFormat, undefined, fields.toolOptions, projectID, undefined, undefined, fields.extraBody) :
@@ -327,8 +344,14 @@ export function startPromoPolling(scope: string, captureImagePermit: () => Promo
         const currentBatch = activePromoBatch(project);
         if (!currentBatch) continue;
         const reconciled = reconcilePromoBatch(project, currentBatch);
-        if (reconciled.status !== currentBatch.status || reconciled.error !== currentBatch.error)
-          await updatePromoProject(scope, project.id, (p) => ({ ...p, batches: p.batches?.map((b) => reconcilePromoBatch(p, b)) }));
+        if (promoBatchHeroApproval(project, currentBatch) || reconciled.status !== currentBatch.status || reconciled.error !== currentBatch.error)
+          await updatePromoProject(scope, project.id, (p) => {
+            const active = activePromoBatch(p);
+            const approvedHero = active && promoBatchHeroApproval(p, active);
+            const next = approvedHero ? { ...p, heroApproved: approvedHero } : p;
+            return { ...next, batches: p.batches?.map((b) => reconcilePromoBatch(next,
+              approvedHero && b.id === active?.id ? { ...b, autoApprovedHero: true } : b)) };
+          });
         const latest = (await listPromoProjects(scope)).find((p) => p.id === project.id);
         const batch = latest && activePromoBatch(latest);
         const target = latest && batch && nextPromoBatchTarget(latest, batch);

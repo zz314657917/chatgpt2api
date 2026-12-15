@@ -1,19 +1,20 @@
 import localforage from "localforage";
 import { getCachedAuthSession, getVerifiedAuthSession } from "@/lib/session";
 import { copyWithoutActiveTaskIDs, type CopyDraft, type Crop } from "@/lib/game-promo/core";
+import { backfillDesignSignatures } from "@/lib/game-promo/batch";
 import type { ImageModelSettingsState } from "@/lib/image-model-settings";
 import type { PromoApplication } from "@/lib/game-promo/application";
 
-export type PromoVersion = { id: string; taskId?: string; status: string; source?: string; textResponse?: string; error?: string; prompt: string; createdAt: string };
+export type PromoVersion = { id: string; taskId?: string; status: string; source?: string; textResponse?: string; error?: string; prompt: string; createdAt: string; signature?: string };
 export type PromoReference = { id: string; name: string; source: string; purpose: string };
 export type PromoBatch = {
-  id: string; mode: "missing" | "regenerate"; correction: string; fingerprint: string;
+  id: string; mode: "missing" | "selected" | "regenerate"; correction: string; fingerprint: string; autoApproveHero?: boolean; autoApprovedHero?: boolean;
   inputs: Pick<PromoProject, "title" | "facts" | "activity" | "references" | "chatModel" | "imageModel" | "settings" | "draft">;
   targets: Array<{ design: string; versionID?: string }>; heroVersionID?: string;
   status: "running" | "awaiting-hero" | "completed" | "failed" | "stopped"; error?: string; createdAt: string;
 };
 export type PromoProject = {
-  id: string; title: string; facts: string; activity: string; references: PromoReference[];
+  id: string; title: string; projectName?: string; facts: string; activity: string; references: PromoReference[];
   chatModel: string; imageModel: string; settings?: ImageModelSettingsState;
   draft: CopyDraft; copyConfirmed: boolean; copyTask?: PromoVersion; copyHistory?: PromoVersion[];
   heroApproved?: string; versions: Record<string, PromoVersion[]>; selected: Record<string, string>;
@@ -28,17 +29,22 @@ export async function capturePromoScope() {
   return `${session.provider || "local"}:${session.role}:${session.subjectId}`;
 }
 export function newPromoProject(): PromoProject {
-  return { id: promoID(), title: "未命名游戏推广", facts: "", activity: "", references: [], chatModel: "auto", imageModel: "gpt-image-2",
+  return { id: promoID(), title: "", facts: "", activity: "", references: [], chatModel: "auto", imageModel: "gpt-image-2",
     draft: { title: "", sellingPoint: "", carousel: Array.from({ length: 5 }, () => ({ theme: "", copy: "" })) },
     copyConfirmed: false, versions: {}, selected: {}, crops: {}, updatedAt: new Date().toISOString() };
 }
 export function clonePromoProject(project: PromoProject): PromoProject {
-  const copy = copyWithoutActiveTaskIDs(project);
-  copy.id = promoID(); copy.title += " 副本";
+  const copy = copyWithoutActiveTaskIDs(backfillDesignSignatures(project));
+  copy.id = promoID(); copy.projectName = `${project.projectName || project.title || "未命名项目"} 副本`;
   copy.updatedAt = new Date().toISOString();
   return copy;
 }
-async function readProjects(scope: string) { return (await storage.getItem<PromoProject[]>(scope)) || []; }
+export function newPromoCampaign(original: PromoProject): PromoProject {
+  const { title, facts, references, chatModel, imageModel, settings } = original;
+  return { ...newPromoProject(), ...structuredClone({ title, facts, references, chatModel, imageModel, settings }),
+    projectName: `${original.projectName || title || "未命名项目"} 新活动` };
+}
+async function readProjects(scope: string) { return ((await storage.getItem<PromoProject[]>(scope)) || []).map(backfillDesignSignatures); }
 export async function listPromoProjects(scope: string) { await queue; return readProjects(scope); }
 export function inspectPromoProject<T>(scope: string, id: string, inspect: (project: PromoProject | undefined) => T): Promise<T> {
   return queue.then(() => navigator.locks.request(`game-promo-projects:${scope}`, async () =>

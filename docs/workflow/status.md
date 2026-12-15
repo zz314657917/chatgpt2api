@@ -1,15 +1,17 @@
 ---
-phase: build
-current_sprint: task-037-game-promo
+phase: verified
+current_sprint: task-039-promo-workspace
 total_sprints: 29
-pending_action: game-promo-split-development
+pending_action: none
 project_type: web
 qa_mode: browser
 approval_required: true
-last_verified: 2026-10-15
+last_verified: 2026-12-09
 ---
 
 # Workflow Status
+
+- 2026-12-09 Task-039 游戏推广工作台本地验收 PASS。已核对 [合同](tasks/task-039-promo-workspace.md)、开发交付与 [独立 Chromium 验收](qa-reports/task-039-promo-workspace-qa.md)。构建通过，lint 仅保留拼豆页两条既有警告。尺寸映射、裁剪、ZIP、57 项批次与 26 项申请断言通过。9 组浏览器场景通过，最终工作区与验收记录的 21 个源文件哈希一致。另在隔离浏览器使用测试图逐张解码 JPEG 套图，16 个文件格式、尺寸和命名匹配。未调用真实模型或部署。
 
 - 2026-12-09：Task-038 生图模型目录统一已通过本地验收。六个入口共用当前身份目录；切换 Key、目录异常、旧模型和生产模式均有提交校验。Go 全量测试、前端 build/lint（两条既有警告）和 12 项独立 Chromium 检查通过。未对真实 Key 生图，未部署。见 [独立验收](qa-reports/task-038-image-catalog-qa.md)。
 

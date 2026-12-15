@@ -66,7 +66,7 @@ assert.equal(canGenerateDesign({ copyConfirmed: true, heroApproved: hero.id }, "
 assert.equal(taskImageOutcome({ status: "success", data: [{ text_response: "无法生成" }] }, true).status, "error");
 assert.equal(taskImageOutcome({ status: "cancelled" }, true).status, "cancelled");
 assert.equal(taskImageOutcome({ status: "success", data: [{ local_url: "/images/test.png" }] }, true).source, "/images/test.png");
-const original = { copyTask: { taskId: "copy" }, versions: { hero: [{ taskId: "done", status: "success" }, { taskId: "active", status: "running" }] } };
+const original = { copyTask: { taskId: "copy", status: "running" }, versions: { hero: [{ taskId: "done", status: "success" }, { taskId: "active", status: "running" }] } };
 const copied = copyWithoutActiveTaskIDs(original);
 assert.equal(copied.copyTask, undefined);
 assert.equal(copied.versions.hero[0].status, "success");

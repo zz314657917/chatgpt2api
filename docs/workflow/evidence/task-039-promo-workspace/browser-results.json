@@ -1,0 +1,1829 @@
+{
+  "scenarios": [
+    {
+      "label": "layout",
+      "state": "PASS",
+      "details": [
+        {
+          "width": 1440,
+          "window": 1440,
+          "doc": 1425,
+          "body": 1425,
+          "overflow": []
+        },
+        {
+          "width": 1240,
+          "window": 1240,
+          "doc": 1225,
+          "body": 1225,
+          "overflow": []
+        },
+        {
+          "width": 390,
+          "window": 390,
+          "doc": 375,
+          "body": 375,
+          "overflow": []
+        }
+      ]
+    },
+    {
+      "label": "campaigns",
+      "state": "PASS",
+      "details": [
+        {
+          "projectName": "海岛周年档新标签",
+          "title": "浮岛物语",
+          "versionDesigns": [
+            "hero",
+            "banner",
+            "portrait-short",
+            "portrait-long",
+            "carousel-1",
+            "carousel-2",
+            "carousel-3",
+            "carousel-4",
+            "carousel-5"
+          ],
+          "heroApproved": "seed-hero"
+        },
+        {
+          "projectName": "海岛周年档新标签 副本",
+          "title": "浮岛物语",
+          "versionDesigns": [
+            "hero",
+            "banner",
+            "portrait-short",
+            "portrait-long",
+            "carousel-1",
+            "carousel-2",
+            "carousel-3",
+            "carousel-4",
+            "carousel-5"
+          ],
+          "heroApproved": "seed-hero"
+        },
+        {
+          "projectName": "海岛周年档新标签 新活动",
+          "title": "浮岛物语",
+          "versionDesigns": []
+        }
+      ]
+    },
+    {
+      "label": "carousel-selected",
+      "state": "PASS",
+      "details": {
+        "post": [
+          "carousel-5"
+        ],
+        "oldHistory": [
+          "seed-carousel-5",
+          "0f57503d-c533-4149-9262-8c3cfae9ee16"
+        ],
+        "unchanged": [
+          "hero",
+          "banner",
+          "portrait-short",
+          "portrait-long",
+          "carousel-1",
+          "carousel-2",
+          "carousel-3",
+          "carousel-4"
+        ]
+      }
+    },
+    {
+      "label": "manual-hero",
+      "state": "PASS",
+      "details": {
+        "beforeApproval": 1,
+        "afterApproval": 9,
+        "unique": 9
+      }
+    },
+    {
+      "label": "selected-hero-manual",
+      "state": "PASS",
+      "details": [
+        "hero",
+        "banner"
+      ]
+    },
+    {
+      "label": "automatic-hero-full",
+      "state": "PASS",
+      "details": [
+        "hero",
+        "banner",
+        "portrait-short",
+        "portrait-long",
+        "carousel-1",
+        "carousel-2",
+        "carousel-3",
+        "carousel-4",
+        "carousel-5"
+      ]
+    },
+    {
+      "label": "design-replace-zoom-crop",
+      "state": "PASS",
+      "details": {
+        "dimensions": {
+          "width": 1082,
+          "height": 300,
+          "displayWidth": 1082,
+          "scrollWidth": 1082
+        },
+        "zoom": "1.01"
+      }
+    },
+    {
+      "label": "application",
+      "state": "PASS",
+      "details": {
+        "width": 1082,
+        "height": 300,
+        "pixel": [
+          190,
+          42,
+          147,
+          255
+        ]
+      }
+    },
+    {
+      "label": "reference-categories",
+      "state": "PASS",
+      "details": [
+        {
+          "name": "海岛参考.png",
+          "category": "保留主角特征"
+        },
+        {
+          "name": "fixture-scene.png",
+          "category": "场景"
+        },
+        {
+          "name": "fixture-logo.png",
+          "category": "Logo"
+        }
+      ]
+    }
+  ],
+  "downloads": [
+    {
+      "label": "copy: preserve 16 source pixels",
+      "filename": "海岛周年档新标签 副本-16张.zip",
+      "bytes": 36543,
+      "sha256": "e899110c741b696ba6c368bb7db2c107b66604424cb2403dea20cb3c01a1d8df",
+      "items": [
+        {
+          "key": "好友动态_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "通用界面_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-轮播图_1082x300.png",
+          "width": 1082,
+          "height": 300,
+          "pixel": [
+            59,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-排行榜_96x54.png",
+          "width": 96,
+          "height": 54,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-好友动态_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-近期推荐_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "新品推荐_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "游戏列表_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-轮播图_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-同类游戏_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "咨询首页-推荐游戏_240x135.png",
+          "width": 240,
+          "height": 135,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图1_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            116,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图2_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            135,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图3_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            154,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图4_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            173,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图5_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            192,
+            75,
+            163,
+            255
+          ]
+        }
+      ]
+    },
+    {
+      "label": "return to original: 16 original slots",
+      "filename": "海岛周年档新标签-16张.zip",
+      "bytes": 36543,
+      "sha256": "e899110c741b696ba6c368bb7db2c107b66604424cb2403dea20cb3c01a1d8df",
+      "items": [
+        {
+          "key": "好友动态_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "通用界面_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-轮播图_1082x300.png",
+          "width": 1082,
+          "height": 300,
+          "pixel": [
+            59,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-排行榜_96x54.png",
+          "width": 96,
+          "height": 54,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-好友动态_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-近期推荐_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "新品推荐_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "游戏列表_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-轮播图_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-同类游戏_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "咨询首页-推荐游戏_240x135.png",
+          "width": 240,
+          "height": 135,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图1_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            116,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图2_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            135,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图3_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            154,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图4_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            173,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图5_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            192,
+            75,
+            163,
+            255
+          ]
+        }
+      ]
+    },
+    {
+      "label": "stale carousel excluded",
+      "filename": "海岛周年档-15张.zip",
+      "bytes": 33577,
+      "sha256": "5f765a40417347cc1e851c766c9ec43e3f341c2961c187d42623d6fe7d5dd544",
+      "items": [
+        {
+          "key": "好友动态_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "通用界面_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-轮播图_1082x300.png",
+          "width": 1082,
+          "height": 300,
+          "pixel": [
+            59,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-排行榜_96x54.png",
+          "width": 96,
+          "height": 54,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-好友动态_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-近期推荐_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "新品推荐_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "游戏列表_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-轮播图_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-同类游戏_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "咨询首页-推荐游戏_240x135.png",
+          "width": 240,
+          "height": 135,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图1_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            116,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图2_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            135,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图3_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            154,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图4_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            173,
+            75,
+            163,
+            255
+          ]
+        }
+      ]
+    },
+    {
+      "label": "selected batch: one new pixel source",
+      "filename": "海岛周年档-16张.zip",
+      "bytes": 36543,
+      "sha256": "ebe5a3bd43481513f95d8e5cf8bcbe372e22f2c0a05b3a3eb77446ed815a872e",
+      "items": [
+        {
+          "key": "好友动态_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "通用界面_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-轮播图_1082x300.png",
+          "width": 1082,
+          "height": 300,
+          "pixel": [
+            59,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-排行榜_96x54.png",
+          "width": 96,
+          "height": 54,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-好友动态_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-近期推荐_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "新品推荐_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "游戏列表_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-轮播图_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-同类游戏_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "咨询首页-推荐游戏_240x135.png",
+          "width": 240,
+          "height": 135,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图1_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            116,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图2_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            135,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图3_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            154,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图4_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            173,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图5_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            36,
+            217,
+            133,
+            255
+          ]
+        }
+      ]
+    },
+    {
+      "label": "manual batch: all 16 fresh slot pixels",
+      "filename": "海岛周年档-16张.zip",
+      "bytes": 36553,
+      "sha256": "cdf6d9cf738e5d9e7f87f9c6726d0a37d3f84218592973fe22c490781f269086",
+      "items": [
+        {
+          "key": "好友动态_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            36,
+            65,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "通用界面_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            36,
+            65,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "首页-轮播图_1082x300.png",
+          "width": 1082,
+          "height": 300,
+          "pixel": [
+            36,
+            84,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "首页-排行榜_96x54.png",
+          "width": 96,
+          "height": 54,
+          "pixel": [
+            36,
+            65,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "首页-好友动态_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            36,
+            103,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "首页-近期推荐_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            36,
+            103,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "新品推荐_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            36,
+            122,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "游戏列表_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            36,
+            103,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "详情页-轮播图_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            36,
+            65,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "详情页-同类游戏_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            36,
+            122,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "咨询首页-推荐游戏_240x135.png",
+          "width": 240,
+          "height": 135,
+          "pixel": [
+            36,
+            65,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "轮播图1_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            36,
+            141,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "轮播图2_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            36,
+            160,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "轮播图3_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            36,
+            179,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "轮播图4_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            36,
+            198,
+            133,
+            255
+          ]
+        },
+        {
+          "key": "轮播图5_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            36,
+            217,
+            133,
+            255
+          ]
+        }
+      ]
+    },
+    {
+      "label": "uploaded replacement is current",
+      "filename": "海岛周年档-16张.zip",
+      "bytes": 36542,
+      "sha256": "508840a8419e284d902151ad3939bf21b08526a1a32c705f592117dd11513948",
+      "items": [
+        {
+          "key": "好友动态_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "通用界面_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-轮播图_1082x300.png",
+          "width": 1082,
+          "height": 300,
+          "pixel": [
+            190,
+            42,
+            147,
+            255
+          ]
+        },
+        {
+          "key": "首页-排行榜_96x54.png",
+          "width": 96,
+          "height": 54,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-好友动态_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-近期推荐_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "新品推荐_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "游戏列表_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-轮播图_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-同类游戏_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "咨询首页-推荐游戏_240x135.png",
+          "width": 240,
+          "height": 135,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图1_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            116,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图2_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            135,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图3_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            154,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图4_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            173,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图5_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            192,
+            75,
+            163,
+            255
+          ]
+        }
+      ]
+    },
+    {
+      "label": "single replacement and persisted crop",
+      "filename": "首页-轮播图_1082x300.png",
+      "sha256": "2b06f00ff006dced73f5d5f7b77113be385e3d8072d101d9574833b6f033f1e3",
+      "width": 1082,
+      "height": 300,
+      "pixel": [
+        190,
+        42,
+        147,
+        255
+      ]
+    },
+    {
+      "label": "application TXT",
+      "filename": "浮岛物语-申请文案.txt",
+      "sha256": "d71a2766aa8fd19595ef22afd9f01b08d8260025a5a96e50643b7b33043629c7"
+    },
+    {
+      "label": "application banner",
+      "filename": "浮岛物语-申请轮播-1082x300.png",
+      "sha256": "f0ddf0b7ba7811718a0fdd7bf297adcd3d045d556a618095262c5e863d72a893",
+      "width": 1082,
+      "height": 300,
+      "pixel": [
+        190,
+        42,
+        147,
+        255
+      ]
+    },
+    {
+      "label": "application banner excluded from 16-slot ZIP",
+      "filename": "海岛周年档-16张.zip",
+      "bytes": 36543,
+      "sha256": "2fe57d41be357b761b0e841f282be1e96c2e4c040c4aba3452152d80154c91d6",
+      "items": [
+        {
+          "key": "好友动态_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "通用界面_160x90.png",
+          "width": 160,
+          "height": 90,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-轮播图_1082x300.png",
+          "width": 1082,
+          "height": 300,
+          "pixel": [
+            59,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-排行榜_96x54.png",
+          "width": 96,
+          "height": 54,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-好友动态_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "首页-近期推荐_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "新品推荐_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "游戏列表_140x160.png",
+          "width": 140,
+          "height": 160,
+          "pixel": [
+            78,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-轮播图_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "详情页-同类游戏_140x180.png",
+          "width": 140,
+          "height": 180,
+          "pixel": [
+            97,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "咨询首页-推荐游戏_240x135.png",
+          "width": 240,
+          "height": 135,
+          "pixel": [
+            40,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图1_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            116,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图2_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            135,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图3_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            154,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图4_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            173,
+            75,
+            163,
+            255
+          ]
+        },
+        {
+          "key": "轮播图5_400x225.png",
+          "width": 400,
+          "height": 225,
+          "pixel": [
+            192,
+            75,
+            163,
+            255
+          ]
+        }
+      ]
+    }
+  ],
+  "isolation": [
+    {
+      "submitted": [],
+      "polls": [],
+      "unexpectedFixture": [],
+      "unknownAPI": [],
+      "blockedForeign": [
+        "fonts.googleapis.com",
+        "fonts.googleapis.com",
+        "fonts.googleapis.com"
+      ],
+      "unmatchedLocal": [],
+      "pageErrors": [],
+      "unexpectedPosts": []
+    },
+    {
+      "submitted": [],
+      "polls": [],
+      "unexpectedFixture": [],
+      "unknownAPI": [],
+      "blockedForeign": [
+        "fonts.googleapis.com",
+        "fonts.googleapis.com",
+        "fonts.googleapis.com",
+        "fonts.googleapis.com"
+      ],
+      "unmatchedLocal": [],
+      "pageErrors": [],
+      "unexpectedPosts": []
+    },
+    {
+      "submitted": [
+        {
+          "design": "carousel-5",
+          "id": "0f57503d-c533-4149-9262-8c3cfae9ee16",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的轮播图5推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n{\"theme\":\"海岛主题5\",\"copy\":\"新活动船帆主题\"}\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：保留船帆轮廓。禁止编造额外事实。"
+        }
+      ],
+      "polls": [
+        "0f57503d-c533-4149-9262-8c3cfae9ee16"
+      ],
+      "unexpectedFixture": [],
+      "unknownAPI": [],
+      "blockedForeign": [
+        "fonts.googleapis.com",
+        "fonts.googleapis.com"
+      ],
+      "unmatchedLocal": [],
+      "pageErrors": [],
+      "unexpectedPosts": []
+    },
+    {
+      "submitted": [
+        {
+          "design": "hero",
+          "id": "c04a54cb-4d0f-4bbc-bf1c-35cb4685ccba",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的主视觉推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n\r\n参考图按顺序的用途：1. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "banner",
+          "id": "36fa2533-d763-4018-84d9-08cb8ce666aa",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的首页横幅推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终横幅1082×300，模型画幅裁剪后安全区高度为64%，关键文字与Logo须集中在中央56%高度内。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "portrait-short",
+          "id": "54252ffb-0af3-4e45-8f1f-9b2e50cc4890",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的短竖版推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终为140×160或140×180，请在中央安全区域安排竖版完整海报。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "portrait-long",
+          "id": "4e0eeb6c-23d4-4eb0-b289-90abf8db1237",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的长竖版推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终为140×160或140×180，请在中央安全区域安排竖版完整海报。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "carousel-1",
+          "id": "b6abfb75-2c53-4181-b6a3-07af6035d7f5",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的轮播图1推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n{\"theme\":\"海岛主题1\",\"copy\":\"海岛文案1\"}\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "carousel-2",
+          "id": "ae58e925-2388-43bd-a87c-32f37e4e5a5f",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的轮播图2推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n{\"theme\":\"海岛主题2\",\"copy\":\"海岛文案2\"}\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "carousel-3",
+          "id": "94d575cf-74dc-476d-8e25-b9ff780faf10",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的轮播图3推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n{\"theme\":\"海岛主题3\",\"copy\":\"海岛文案3\"}\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "carousel-4",
+          "id": "85cd2175-485c-4889-937b-455c701edb37",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的轮播图4推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n{\"theme\":\"海岛主题4\",\"copy\":\"海岛文案4\"}\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "carousel-5",
+          "id": "c7bb26ca-0e67-446e-9e3a-4de34e7fdeeb",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的轮播图5推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n{\"theme\":\"海岛主题5\",\"copy\":\"海岛文案5\"}\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        }
+      ],
+      "polls": [
+        "c04a54cb-4d0f-4bbc-bf1c-35cb4685ccba",
+        "36fa2533-d763-4018-84d9-08cb8ce666aa",
+        "54252ffb-0af3-4e45-8f1f-9b2e50cc4890",
+        "4e0eeb6c-23d4-4eb0-b289-90abf8db1237",
+        "b6abfb75-2c53-4181-b6a3-07af6035d7f5",
+        "ae58e925-2388-43bd-a87c-32f37e4e5a5f",
+        "94d575cf-74dc-476d-8e25-b9ff780faf10",
+        "85cd2175-485c-4889-937b-455c701edb37",
+        "c7bb26ca-0e67-446e-9e3a-4de34e7fdeeb"
+      ],
+      "unexpectedFixture": [],
+      "unknownAPI": [],
+      "blockedForeign": [
+        "fonts.googleapis.com",
+        "fonts.googleapis.com"
+      ],
+      "unmatchedLocal": [],
+      "pageErrors": [],
+      "unexpectedPosts": []
+    },
+    {
+      "submitted": [
+        {
+          "design": "hero",
+          "id": "f3def38e-b506-4da2-9f64-1254f937fc23",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的主视觉推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n\r\n参考图按顺序的用途：1. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "banner",
+          "id": "4c5a90ab-cc5d-4346-8522-7aedd9a2e85d",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的首页横幅推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终横幅1082×300，模型画幅裁剪后安全区高度为64%，关键文字与Logo须集中在中央56%高度内。\r\n修正要求：无。禁止编造额外事实。"
+        }
+      ],
+      "polls": [
+        "f3def38e-b506-4da2-9f64-1254f937fc23",
+        "4c5a90ab-cc5d-4346-8522-7aedd9a2e85d"
+      ],
+      "unexpectedFixture": [],
+      "unknownAPI": [],
+      "blockedForeign": [
+        "fonts.googleapis.com"
+      ],
+      "unmatchedLocal": [],
+      "pageErrors": [],
+      "unexpectedPosts": []
+    },
+    {
+      "submitted": [
+        {
+          "design": "hero",
+          "id": "2d9b1e9a-469f-4d6d-b995-f8b90988d4b6",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的主视觉推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n\r\n参考图按顺序的用途：1. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "banner",
+          "id": "7531c22f-46f2-4f5e-b5a8-6253689e74f3",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的首页横幅推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终横幅1082×300，模型画幅裁剪后安全区高度为64%，关键文字与Logo须集中在中央56%高度内。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "portrait-short",
+          "id": "d1efe559-ec7a-42e9-bda5-3bb2aa4266ec",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的短竖版推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终为140×160或140×180，请在中央安全区域安排竖版完整海报。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "portrait-long",
+          "id": "ac74ca93-35e7-4223-9c0f-1b2f2b2cbd4f",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的长竖版推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终为140×160或140×180，请在中央安全区域安排竖版完整海报。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "carousel-1",
+          "id": "b85a18f0-114a-4b08-9eb4-6ba443d64486",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的轮播图1推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n{\"theme\":\"海岛主题1\",\"copy\":\"海岛文案1\"}\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "carousel-2",
+          "id": "74872ad2-d250-4abc-aeac-b372a87bd51e",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的轮播图2推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n{\"theme\":\"海岛主题2\",\"copy\":\"海岛文案2\"}\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "carousel-3",
+          "id": "fb4e9452-10e3-4d12-a20f-d398cdbe4006",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的轮播图3推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n{\"theme\":\"海岛主题3\",\"copy\":\"海岛文案3\"}\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "carousel-4",
+          "id": "323265ff-da88-46de-86bf-bcd38e935f7e",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的轮播图4推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n{\"theme\":\"海岛主题4\",\"copy\":\"海岛文案4\"}\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        },
+        {
+          "design": "carousel-5",
+          "id": "503f15c1-5262-48c0-a148-b1aeb08df6f6",
+          "model": "gpt-image-2",
+          "mode": "edit",
+          "prompt": "为游戏 浮岛物语 设计完整的轮播图5推广海报，AI直接绘制中文文字，不要解释。\r\n可信事实：探索岛屿与建造家园；活动：周年预热。\r\n标题：海岛探险；短卖点：探索岛屿并建造家园。\r\n{\"theme\":\"海岛主题5\",\"copy\":\"海岛文案5\"}\r\n参考图按顺序的用途：1. 已确认主图：保持角色、画风、Logo和视觉一致性\r\n2. 海岛参考.png：保留主角特征\r\n保持主体、Logo、标题在中央安全区，边缘留出裁剪余量。最终16:9横版，文字清晰且完整。主图会缩至96×54，文字仅保留标题和一个极短卖点，禁止密集小字。\r\n修正要求：无。禁止编造额外事实。"
+        }
+      ],
+      "polls": [
+        "2d9b1e9a-469f-4d6d-b995-f8b90988d4b6",
+        "7531c22f-46f2-4f5e-b5a8-6253689e74f3",
+        "d1efe559-ec7a-42e9-bda5-3bb2aa4266ec",
+        "ac74ca93-35e7-4223-9c0f-1b2f2b2cbd4f",
+        "b85a18f0-114a-4b08-9eb4-6ba443d64486",
+        "74872ad2-d250-4abc-aeac-b372a87bd51e",
+        "fb4e9452-10e3-4d12-a20f-d398cdbe4006",
+        "323265ff-da88-46de-86bf-bcd38e935f7e",
+        "503f15c1-5262-48c0-a148-b1aeb08df6f6"
+      ],
+      "unexpectedFixture": [],
+      "unknownAPI": [],
+      "blockedForeign": [
+        "fonts.googleapis.com"
+      ],
+      "unmatchedLocal": [],
+      "pageErrors": [],
+      "unexpectedPosts": []
+    },
+    {
+      "submitted": [],
+      "polls": [],
+      "unexpectedFixture": [],
+      "unknownAPI": [],
+      "blockedForeign": [
+        "fonts.googleapis.com",
+        "fonts.googleapis.com"
+      ],
+      "unmatchedLocal": [],
+      "pageErrors": [],
+      "unexpectedPosts": []
+    },
+    {
+      "submitted": [],
+      "polls": [],
+      "unexpectedFixture": [],
+      "unknownAPI": [],
+      "blockedForeign": [
+        "fonts.googleapis.com"
+      ],
+      "unmatchedLocal": [],
+      "pageErrors": [],
+      "unexpectedPosts": []
+    },
+    {
+      "submitted": [],
+      "polls": [],
+      "unexpectedFixture": [],
+      "unknownAPI": [],
+      "blockedForeign": [
+        "fonts.googleapis.com",
+        "fonts.googleapis.com"
+      ],
+      "unmatchedLocal": [],
+      "pageErrors": [],
+      "unexpectedPosts": []
+    }
+  ],
+  "source": {
+    "before": {
+      "web/src/store/game-promo-projects.ts": "461e7bd60152d2cca99507f22cbb030da68caf745ff24b8a80a540bfdeb5bb5e",
+      "web/src/app/game-promo/application-panel.tsx": "2d9138914e9f205a9f2189581f5563521790e8688973dbb3a49a81769f718dfe",
+      "web/src/app/game-promo/crop-preview.tsx": "c9a444ab05fd6f7bdd109e3695864034cccb18e1e82e1245849b0d60a9a2ad18",
+      "web/src/app/game-promo/design-gallery.tsx": "99fd49959ffe1eac02c9dfcbdf0abc40577742bfbbe1eb668876b5faef9e75c3",
+      "web/src/app/game-promo/page.tsx": "e3b2580534621ab3adc31654e14c694f8ebe5a65cfeebeec5ea6ef212b2788a1",
+      "web/src/app/game-promo/project-sidebar.tsx": "15da06ca751579558b3b60688b74d9f8c0126a3df82adcb3ca219df2623b5141",
+      "web/src/app/game-promo/promo-actions.tsx": "d04522302309b0db9a79933e3bab8215f26e1fd066de760fa0c80a116337bb61",
+      "web/src/app/game-promo/promo-downloads.ts": "b27e0795806940b51eb21814fbf790baaca9e52a262b42e157602e9aafc06fca",
+      "web/src/app/game-promo/promo-editor.tsx": "c8491601771f09748dd663e6ed5e480cad3cbf658312aebfc1838b2b253b01dd",
+      "web/src/app/game-promo/promo-models.ts": "5870932b33fbfd05193c939e1d0297546677cc4994a6650b17010f789cc2a2ae",
+      "web/src/app/game-promo/use-promo-workspace.ts": "f8d3ebafb24fdb1b76d5bd2a93d6d3514ad5a0f82c229c4ce8a90a6c8327b3cf",
+      "web/src/lib/game-promo/application.test.ts": "4613812cef65e09fbdbbd996945c7b3d21d11f1cc4cc5c4988482dd8b1a45db4",
+      "web/src/lib/game-promo/application.ts": "b251b03097ead201e903030a085d39c27e08872ebcb3e287ff18008b87548cd5",
+      "web/src/lib/game-promo/batch.test.ts": "b54c956cd36a14ded703e75f196930858bf10fc10063f25a3b9037ae894f6f9e",
+      "web/src/lib/game-promo/batch.ts": "149cd25632edf5d4c7726c757304a2faf99aedf740aecbc5e33b9dd7f3eadcd3",
+      "web/src/lib/game-promo/core.assert.ts": "80c96fc9582a5e429abb1ea4b37cfe9ab99a32fa996c190cd48913124d813cc2",
+      "web/src/lib/game-promo/core.ts": "a16c44559287ac67a718d4d1a9746f5d9e1f62c422543f330244bf2c13376205",
+      "web/src/lib/game-promo/export.ts": "30a5e5f6dbd634caa0144cbb15bd67d9d680760a18bbe6d910d7f70ce7e38961",
+      "web/src/lib/game-promo/model-parameters.ts": "eec6f98bd068a5e0891defb30dda7208907dd998e55ce2a6fa25c45db2749606",
+      "web/src/lib/game-promo/run-assertions.mjs": "c0f8b024a5810beec04329fcbac4a7c528e289fdc32e5d93e8f17a2869144b34",
+      "web/src/lib/game-promo/tasks.ts": "ceac7021e8ec271d23f58398c8dfdbba6bb32aefa09e0a7beaaf2f28fc7582d8"
+    },
+    "after": {
+      "web/src/store/game-promo-projects.ts": "461e7bd60152d2cca99507f22cbb030da68caf745ff24b8a80a540bfdeb5bb5e",
+      "web/src/app/game-promo/application-panel.tsx": "2d9138914e9f205a9f2189581f5563521790e8688973dbb3a49a81769f718dfe",
+      "web/src/app/game-promo/crop-preview.tsx": "c9a444ab05fd6f7bdd109e3695864034cccb18e1e82e1245849b0d60a9a2ad18",
+      "web/src/app/game-promo/design-gallery.tsx": "99fd49959ffe1eac02c9dfcbdf0abc40577742bfbbe1eb668876b5faef9e75c3",
+      "web/src/app/game-promo/page.tsx": "e3b2580534621ab3adc31654e14c694f8ebe5a65cfeebeec5ea6ef212b2788a1",
+      "web/src/app/game-promo/project-sidebar.tsx": "15da06ca751579558b3b60688b74d9f8c0126a3df82adcb3ca219df2623b5141",
+      "web/src/app/game-promo/promo-actions.tsx": "d04522302309b0db9a79933e3bab8215f26e1fd066de760fa0c80a116337bb61",
+      "web/src/app/game-promo/promo-downloads.ts": "b27e0795806940b51eb21814fbf790baaca9e52a262b42e157602e9aafc06fca",
+      "web/src/app/game-promo/promo-editor.tsx": "c8491601771f09748dd663e6ed5e480cad3cbf658312aebfc1838b2b253b01dd",
+      "web/src/app/game-promo/promo-models.ts": "5870932b33fbfd05193c939e1d0297546677cc4994a6650b17010f789cc2a2ae",
+      "web/src/app/game-promo/use-promo-workspace.ts": "f8d3ebafb24fdb1b76d5bd2a93d6d3514ad5a0f82c229c4ce8a90a6c8327b3cf",
+      "web/src/lib/game-promo/application.test.ts": "4613812cef65e09fbdbbd996945c7b3d21d11f1cc4cc5c4988482dd8b1a45db4",
+      "web/src/lib/game-promo/application.ts": "b251b03097ead201e903030a085d39c27e08872ebcb3e287ff18008b87548cd5",
+      "web/src/lib/game-promo/batch.test.ts": "b54c956cd36a14ded703e75f196930858bf10fc10063f25a3b9037ae894f6f9e",
+      "web/src/lib/game-promo/batch.ts": "149cd25632edf5d4c7726c757304a2faf99aedf740aecbc5e33b9dd7f3eadcd3",
+      "web/src/lib/game-promo/core.assert.ts": "80c96fc9582a5e429abb1ea4b37cfe9ab99a32fa996c190cd48913124d813cc2",
+      "web/src/lib/game-promo/core.ts": "a16c44559287ac67a718d4d1a9746f5d9e1f62c422543f330244bf2c13376205",
+      "web/src/lib/game-promo/export.ts": "30a5e5f6dbd634caa0144cbb15bd67d9d680760a18bbe6d910d7f70ce7e38961",
+      "web/src/lib/game-promo/model-parameters.ts": "eec6f98bd068a5e0891defb30dda7208907dd998e55ce2a6fa25c45db2749606",
+      "web/src/lib/game-promo/run-assertions.mjs": "c0f8b024a5810beec04329fcbac4a7c528e289fdc32e5d93e8f17a2869144b34",
+      "web/src/lib/game-promo/tasks.ts": "ceac7021e8ec271d23f58398c8dfdbba6bb32aefa09e0a7beaaf2f28fc7582d8"
+    },
+    "same": true
+  },
+  "isolated": true
+}

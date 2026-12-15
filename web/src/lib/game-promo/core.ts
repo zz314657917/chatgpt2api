@@ -23,6 +23,10 @@ export function cropGeometry(sw: number, sh: number, tw: number, th: number, cro
   return { x: (sw - width) * Math.min(1, Math.max(0, crop.x)), y: (sh - height) * Math.min(1, Math.max(0, crop.y)), width, height };
 }
 export type CopyDraft = { title: string; sellingPoint: string; carousel: Array<{ theme: string; copy: string }> };
+export function completePromoDraft(draft: CopyDraft) {
+  return Boolean(draft.title.trim() && draft.sellingPoint.trim() && draft.carousel.length === 5 &&
+    draft.carousel.every((item) => item.theme.trim() && item.copy.trim()));
+}
 export function parseDraft(text: string): CopyDraft {
   let value: unknown;
   try { value = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")); }
@@ -50,9 +54,10 @@ export function taskImageOutcome(task: { status: string; error?: string; data?: 
     textResponse: task.data?.map((d) => d.text_response || "").join("\n"),
     error: task.error || (task.status === "success" && requiresImage && !source ? "任务仅返回文字，没有生成图片" : undefined) };
 }
-export function copyWithoutActiveTaskIDs<T extends { application?: { confirmed?: string; inspected?: string; copyVersions: Array<{ taskId?: string; status: string; error?: string }>; banners: Array<{ taskId?: string; status: string; error?: string }> }; batches?: unknown[]; copyTask?: { taskId?: string }; copyHistory?: Array<{ taskId?: string }>; versions: Record<string, Array<{ taskId?: string; status: string; error?: string }>> }>(project: T): T {
+export function copyWithoutActiveTaskIDs<T extends { application?: { confirmed?: string; inspected?: string; copyVersions: Array<{ taskId?: string; status: string; error?: string }>; banners: Array<{ taskId?: string; status: string; error?: string }> }; batches?: unknown[]; copyTask?: { taskId?: string; status: string }; copyHistory?: Array<{ taskId?: string }>; versions: Record<string, Array<{ taskId?: string; status: string; error?: string }>> }>(project: T): T {
   const copy = structuredClone(project);
-  copy.copyTask = undefined;
+  if (activeStatus(copy.copyTask?.status)) copy.copyTask = undefined;
+  if (copy.copyTask) copy.copyTask.taskId = undefined;
   copy.batches = undefined;
   copy.copyHistory?.forEach((v) => { v.taskId = undefined; });
   if (copy.application) {
