@@ -461,7 +461,6 @@ export function ImageComposer({
   const [isReferenceImageDragActive, setIsReferenceImageDragActive] = useState(false);
   const composerPanelRef = useRef<HTMLDivElement>(null);
   const composerToolbarRef = useRef<HTMLDivElement>(null);
-  const modelMenuRef = useRef<HTMLDivElement>(null);
   const promptAreaResizeRef = useRef<{ pointerOffsetY: number } | null>(null);
   const referenceImageDragDepthRef = useRef(0);
   const lightboxImages = useMemo(
@@ -664,22 +663,6 @@ export function ImageComposer({
       setIsResolutionMenuOpen(false);
     }
   }, [composerMode]);
-
-  useEffect(() => {
-    if (!isModelMenuOpen) {
-      return;
-    }
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (!modelMenuRef.current?.contains(target)) {
-        setIsModelMenuOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", handlePointerDown);
-    return () => {
-      window.removeEventListener("mousedown", handlePointerDown);
-    };
-  }, [isModelMenuOpen]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -1011,11 +994,11 @@ export function ImageComposer({
 
           <div
             ref={composerToolbarRef}
-            className="rounded-b-[30px] bg-transparent px-3 pt-1 pb-3 sm:rounded-b-[24px] sm:border-t sm:border-[#f2f3f5] sm:bg-white/80 sm:px-4 sm:py-2.5 sm:dark:border-border sm:dark:bg-card/80"
+            className="rounded-b-[30px] bg-transparent px-3 pt-1 pb-3 max-[360px]:px-1 sm:rounded-b-[24px] sm:border-t sm:border-[#f2f3f5] sm:bg-white/80 sm:px-4 sm:py-2.5 sm:dark:border-border sm:dark:bg-card/80"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
-              <div className="flex min-w-0 flex-nowrap items-center gap-1.5 sm:gap-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 max-[360px]:gap-1 sm:gap-3">
+              <div className="flex min-w-0 flex-nowrap items-center gap-1.5 max-[360px]:gap-0 sm:gap-2">
                 <div className="inline-flex h-9 shrink-0 items-center rounded-full bg-transparent p-0 text-xs font-medium text-[#45515e] dark:text-muted-foreground sm:h-8 sm:bg-[#f0f0f0] sm:p-0.5 sm:dark:bg-muted/70">
                   {[
                     { value: "chat" as const, label: "对话", icon: MessageCircle },
@@ -1046,65 +1029,70 @@ export function ImageComposer({
                     );
                   })}
                 </div>
-                <div ref={modelMenuRef} className="relative shrink-0">
-                  <button
-                    type="button"
-                    className={cn(
-                      "inline-flex size-9 items-center justify-center gap-1.5 rounded-full text-xs font-medium text-[#686b73] transition hover:bg-black/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1456f0]/30 dark:text-muted-foreground dark:hover:bg-accent/60 dark:hover:text-foreground sm:h-8 sm:w-[190px] sm:border sm:border-[#e5e7eb] sm:bg-white sm:px-3 sm:text-[#45515e] sm:dark:border-border sm:dark:bg-background/70 sm:dark:text-muted-foreground",
-                      isModelMenuOpen &&
-                        "bg-[#eef4ff] text-[#1456f0] dark:bg-sky-950/30 dark:text-sky-300 sm:border-[#bfdbfe] sm:bg-[#eef4ff] sm:text-[#1456f0] sm:dark:border-sky-900/70 sm:dark:bg-sky-950/30 sm:dark:text-sky-300",
-                    )}
-                    onClick={() => {
-                      setIsModelMenuOpen((open) => !open);
-                      setIsAspectRatioMenuOpen(false);
-                      setIsResolutionMenuOpen(false);
-                    }}
-                    disabled={!imageModelOptions.length}
-                    aria-expanded={isModelMenuOpen}
-                    aria-label={`选择模型，当前 ${imageModelLabel}`}
-                    title={`模型：${imageModelLabel}`}
+                <Popover open={isModelMenuOpen} onOpenChange={setIsModelMenuOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className={cn(
+                        "inline-flex size-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-medium text-[#686b73] transition hover:bg-black/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1456f0]/30 dark:text-muted-foreground dark:hover:bg-accent/60 dark:hover:text-foreground sm:h-8 sm:w-auto sm:min-w-0 sm:shrink sm:max-w-[20rem] sm:border sm:border-[#e5e7eb] sm:bg-white sm:px-3 sm:text-[#45515e] sm:dark:border-border sm:dark:bg-background/70 sm:dark:text-muted-foreground",
+                        isModelMenuOpen &&
+                          "bg-[#eef4ff] text-[#1456f0] dark:bg-sky-950/30 dark:text-sky-300 sm:border-[#bfdbfe] sm:bg-[#eef4ff] sm:text-[#1456f0] sm:dark:border-sky-900/70 sm:dark:bg-sky-950/30 sm:dark:text-sky-300",
+                      )}
+                      onClick={() => {
+                        setIsAspectRatioMenuOpen(false);
+                        setIsResolutionMenuOpen(false);
+                      }}
+                      disabled={!imageModelOptions.length}
+                      aria-label={`选择模型，当前 ${imageModelLabel}`}
+                      title={`模型：${imageModelLabel}`}
+                    >
+                      <ModelProviderIcon model={imageModel} label={imageModelLabel} size="sm" className="sm:hidden" />
+                      <span className="hidden shrink-0 sm:inline">模型</span>
+                      <ModelProviderIcon model={imageModel} label={imageModelLabel} size="sm" className="hidden sm:inline-flex" />
+                      <span className="hidden min-w-0 truncate text-left font-semibold sm:inline">
+                        {imageModelLabel}
+                      </span>
+                      <ChevronDown className={cn("hidden size-4 shrink-0 opacity-60 transition sm:block", isModelMenuOpen && "rotate-180")} />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    side="top"
+                    sideOffset={8}
+                    collisionPadding={12}
+                    aria-label="选择模型"
+                    className="z-[80] max-h-[min(45dvh,var(--radix-popover-content-available-height))] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-[20px] border-[#e5e7eb] bg-white p-1.5 shadow-[0_24px_80px_-32px_rgba(15,23,42,0.35)] dark:border-border dark:bg-card dark:shadow-[0_24px_80px_-28px_rgba(0,0,0,0.72)]"
                   >
-                    <ModelProviderIcon model={imageModel} label={imageModelLabel} size="sm" className="sm:hidden" />
-                    <span className="hidden shrink-0 sm:inline">模型</span>
-                    <ModelProviderIcon model={imageModel} label={imageModelLabel} size="sm" className="hidden sm:inline-flex" />
-                    <span className="hidden min-w-0 flex-1 truncate text-left font-semibold sm:inline">
-                      {imageModelLabel}
-                    </span>
-                    <ChevronDown className={cn("hidden size-4 shrink-0 opacity-60 transition sm:block", isModelMenuOpen && "rotate-180")} />
-                  </button>
-                  {isModelMenuOpen && imageModelOptions.length > 0 ? (
-                    <div className="absolute bottom-[calc(100%+0.5rem)] left-0 z-[80] max-h-[45dvh] w-[min(14rem,calc(100vw-2rem))] overflow-y-auto rounded-[20px] border border-[#e5e7eb] bg-white p-1.5 shadow-[0_24px_80px_-32px_rgba(15,23,42,0.35)] dark:border-border dark:bg-card dark:shadow-[0_24px_80px_-28px_rgba(0,0,0,0.72)] sm:bottom-[calc(100%+8px)] sm:w-[218px]">
-                      {imageModelOptions.map((option) => {
-                        const active = option.value === imageModel;
-                        return (
-                          <button
-                            key={option.value}
-                            type="button"
-                            className={cn(
-                              "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[#45515e] transition hover:bg-black/[0.05] dark:text-muted-foreground dark:hover:bg-accent/60",
-                              active && "bg-black/[0.05] font-medium text-[#18181b] dark:bg-accent dark:text-foreground",
-                            )}
-                            onClick={() => {
-                              onImageModelChange(option.value);
-                              setIsModelMenuOpen(false);
-                            }}
-                          >
-                            <ModelProviderIcon model={option.value} label={option.label} size="sm" />
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate">{option.label}</span>
-                              {composerMode === "image" && IMAGE_MODEL_ROUTE_DETAILS[option.value] ? (
-                                <span className="block truncate text-[11px] font-normal text-[#8e8e93] dark:text-muted-foreground">
-                                  {IMAGE_MODEL_ROUTE_DETAILS[option.value]?.routeLabel}
-                                </span>
-                              ) : null}
-                            </span>
-                            {active ? <Check className="size-4 shrink-0" /> : null}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </div>
+                    {imageModelOptions.map((option) => {
+                      const active = option.value === imageModel;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          className={cn(
+                            "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[#45515e] transition hover:bg-black/[0.05] dark:text-muted-foreground dark:hover:bg-accent/60",
+                            active && "bg-black/[0.05] font-medium text-[#18181b] dark:bg-accent dark:text-foreground",
+                          )}
+                          onClick={() => {
+                            onImageModelChange(option.value);
+                            setIsModelMenuOpen(false);
+                          }}
+                        >
+                          <ModelProviderIcon model={option.value} label={option.label} size="sm" />
+                          <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">
+                            <span className="block">{option.label}</span>
+                            {composerMode === "image" && IMAGE_MODEL_ROUTE_DETAILS[option.value] ? (
+                              <span className="block text-[11px] font-normal text-[#8e8e93] dark:text-muted-foreground">
+                                {IMAGE_MODEL_ROUTE_DETAILS[option.value]?.routeLabel}
+                              </span>
+                            ) : null}
+                          </span>
+                          {active ? <Check className="size-4 shrink-0" /> : null}
+                        </button>
+                      );
+                    })}
+                  </PopoverContent>
+                </Popover>
                 <Popover open={isAssetMentionOpen} onOpenChange={setIsAssetMentionOpen}>
                   <PopoverTrigger asChild>
                     <button
